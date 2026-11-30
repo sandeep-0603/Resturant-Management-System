@@ -1,5 +1,8 @@
 (function () {
-    const DEFAULT_API_BASE = `${window.location.protocol}//${window.location.hostname}:5000`;
+    const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const DEFAULT_API_BASE = isLocalHost
+        ? `${window.location.protocol}//${window.location.hostname}:5000`
+        : 'https://resturant-management-system-y8nx.onrender.com';
 
     function getApiBase() {
         return window.API_BASE_URL || DEFAULT_API_BASE;
