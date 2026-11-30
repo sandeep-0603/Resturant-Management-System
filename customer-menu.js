@@ -276,7 +276,7 @@ function displayMenu() {
                                 <span class="menu-item-price">&#8377;${item.price}</span>
                                 <button
                                     class="add-to-cart-btn"
-                                    onclick="addToCart(${JSON.stringify(item.id)})"
+                                    onclick="addToCart('${String(item.id).replace(/'/g, "\\'")}')"
                                     ${!item.available ? "disabled" : ""}
                                 >
                                     ${item.available ? "Add to Cart" : "Unavailable"}

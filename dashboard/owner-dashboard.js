@@ -534,13 +534,15 @@ function setupTablesListener() {
     window.ApiClient.request('/api/tables', { method: 'GET' })
         .then((data) => {
             tablesData = {};
-            (Array.isArray(data.tables) ? data.tables : []).forEach((table) => {
-                tablesData[String(table.tableNumber)] = {
-                    ...table,
-                    id: table._id,
-                    status: table.status === 'available' ? 'free' : table.status,
-                };
-            });
+            (Array.isArray(data.tables) ? data.tables : [])
+                .filter((table) => table.status !== 'inactive')
+                .forEach((table) => {
+                    tablesData[String(table.tableNumber)] = {
+                        ...table,
+                        id: table._id,
+                        status: table.status === 'available' ? 'free' : table.status,
+                    };
+                });
             renderTables();
         })
         .catch((err) => {
@@ -1038,7 +1040,7 @@ function renderMenu() {
             <div class="menu-item-price">&#8377;${item.price}</div>
             <div class="availability-toggle">
                 <div class="toggle-switch ${item.available ? 'active' : ''}"
-                     onclick="toggleAvailability(${item.id})">
+                     onclick="toggleAvailability('${escapeHTML(item.id)}')">
                     <div class="toggle-switch-slider"></div>
                 </div>
                 <span style="font-size:13px;color:${item.available ? '#28a745' : '#dc3545'};font-weight:600;">
@@ -1046,9 +1048,9 @@ function renderMenu() {
                 </span>
             </div>
             <div class="menu-item-actions">
-                <button class="btn-edit"         onclick="openEditModal(${item.id})">Edit</button>
-                <button class="btn-change-image" onclick="changeImage(${item.id})">Change Image</button>
-                <button class="btn-delete"       onclick="deleteMenuItem(${item.id})">Delete</button>
+                <button class="btn-edit"         onclick="openEditModal('${escapeHTML(item.id)}')">Edit</button>
+                <button class="btn-change-image" onclick="changeImage('${escapeHTML(item.id)}')">Change Image</button>
+                <button class="btn-delete"       onclick="deleteMenuItem('${escapeHTML(item.id)}')">Delete</button>
             </div>
         </div>`).join('');
 }
