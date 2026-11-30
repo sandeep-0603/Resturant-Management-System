@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Staff Dashboard</title>
+    <link rel="stylesheet" href="staff-dashboard.css">
+</head>
+<body>
+    <main class="staff-app">
+        <section id="staffLogin" class="login-card">
+            <h1>Staff Login</h1>
+            <form id="staffLoginForm">
+                <label for="staffPhone">Phone</label>
+                <input id="staffPhone" type="tel" maxlength="10" inputmode="numeric" required>
+                <label for="staffPassword">Password</label>
+                <input id="staffPassword" type="password" minlength="8" required>
+                <p id="staffLoginError" class="error"></p>
+                <button type="submit">Login</button>
+            </form>
+        </section>
+
+        <section id="staffQueue" class="queue" hidden>
+            <header>
+                <div>
+                    <h1 id="staffName">Staff Queue</h1>
+                    <p id="staffMeta"></p>
+                </div>
+                <button id="logoutButton" type="button">Logout</button>
+            </header>
+            <div id="queueContainer" class="queue-grid"></div>
+        </section>
+    </main>
+    <script src="../js/api-client.js"></script>
+    <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+    <script src="staff-dashboard.js"></script>
+</body>
+</html>
