@@ -72,10 +72,8 @@ if (!io) {
     const claims = socket.data.claims || null;
 
     socket.on('join:restaurant', (payload) => {
-      if (!payload || !payload.restaurantId || !claims) return;
-      const claimedRestaurant = claims.role === 'owner'
-        ? (claims.restaurantId || claims.id)
-        : claims.restaurantId;
+      if (!payload || !payload.restaurantId || !claims || claims.role !== 'owner') return;
+      const claimedRestaurant = claims.restaurantId || claims.id;
       if (!claimedRestaurant || String(claimedRestaurant) !== String(payload.restaurantId)) return;
       socket.join(`restaurant:${payload.restaurantId}`);
     });
@@ -145,7 +143,6 @@ app.get('/health', async (req, res) => {
 });
 
 app.use('/api/auth',        authLimiter, require('./routes/auth.routes'));
-app.use('/api/staff',       require('./routes/staff.routes'));
 app.use('/api/menu',        require('./routes/menu.routes'));
 app.use('/api/tables',      require('./routes/table.routes'));
 app.use('/api/restaurants', require('./routes/restaurant.routes'));

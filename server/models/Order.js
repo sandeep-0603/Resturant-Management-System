@@ -16,27 +16,13 @@ const orderItemSchema = new mongoose.Schema(
     name: { type: String, required: true }, // snapshot at time of order
     price: { type: Number, required: true },
     quantity: { type: Number, required: true, min: 1 },
-    category: { type: String }, // snapshot – used for department routing
+    category: { type: String }, // snapshot
     specialInstructions: { type: String, default: '' },
-    department: {
-      type: String,
-      enum: ['indian', 'chinese', 'continental', 'desserts', 'beverages', 'snacks', 'general', 'service'],
-      default: 'general',
-    },
     status: {
       type: String,
       enum: ['pending', 'accepted', 'preparing', 'ready', 'served'],
       default: 'pending',
     },
-    assignedTo: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      default: null,
-    },
-    acceptedAt: { type: Date, default: null },
-    preparingAt: { type: Date, default: null },
-    readyAt: { type: Date, default: null },
-    servedAt: { type: Date, default: null },
   },
   { _id: true }
 );
@@ -63,16 +49,6 @@ const OrderSchema = new mongoose.Schema(
       type: String,
       enum: ['pending', 'confirmed', 'preparing', 'ready', 'served', 'delivered', 'paid', 'cancelled'],
       default: 'pending',
-    },
-    // Department the order was routed to (set by backend based on categories)
-    assignedDepartment: {
-      type: String,
-      enum: ['indian', 'chinese', 'continental', 'desserts', 'beverages', 'snacks', 'general', 'service'],
-      default: 'general',
-    },
-    assignedStaff: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
     },
     paymentStatus: {
       type: String,

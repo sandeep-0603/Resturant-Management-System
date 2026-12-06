@@ -33,7 +33,7 @@ afterAll(async () => {
   await mongod.stop();
 }, 15_000);
 
-describe('End-to-End Customer -> Owner -> Staff -> Review -> Analytics Flow', () => {
+describe('End-to-End Customer -> Owner -> Review -> Analytics Flow', () => {
   test('Step 1: Owner registers and receives seeded menu (29 items) and tables (10 tables)', async () => {
     const reg = await request(app).post('/api/auth/register').send({
       name: 'Integration Bistro',
@@ -56,35 +56,7 @@ describe('End-to-End Customer -> Owner -> Staff -> Review -> Analytics Flow', ()
     tableNumber = tablesRes.body.tables[0].tableNumber;
   });
 
-  test('Step 2: Owner creates staff directory records without requiring separate staff login', async () => {
-    const chefCreate = await request(app)
-      .post('/api/staff')
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .send({
-        name: 'Chef Arjun',
-        phone: '9600000011',
-        role: 'chef',
-        department: 'indian',
-        staffId: 'S001',
-        salary: 30000,
-      });
-    expect(chefCreate.statusCode).toBe(201);
-
-    const waiterCreate = await request(app)
-      .post('/api/staff')
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .send({
-        name: 'Waiter Vikram',
-        phone: '9600000012',
-        role: 'waiter',
-        department: 'indian',
-        staffId: 'S002',
-        salary: 18000,
-      });
-    expect(waiterCreate.statusCode).toBe(201);
-  });
-
-  test('Step 3: Owner adds a custom menu item and updates restaurant settings', async () => {
+  test('Step 2: Owner adds a custom menu item and updates restaurant settings', async () => {
     const menuAdd = await request(app)
       .post('/api/menu')
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -124,7 +96,6 @@ describe('End-to-End Customer -> Owner -> Staff -> Review -> Analytics Flow', ()
     expect(order.subtotal).toBe(800);
     expect(order.tax).toBe(40);
     expect(order.totalAmount).toBe(840);
-    expect(order.items[0].department).toBe('indian');
     expect(order.items[0].status).toBe('pending');
 
     // Verify table is now occupied
@@ -168,12 +139,11 @@ describe('End-to-End Customer -> Owner -> Staff -> Review -> Analytics Flow', ()
       });
     expect(revRes.statusCode).toBe(201);
 
-    const [analyticsRes, exportRes, historyRes, reviewsRes, staffRes, menuRes, tableRes] = await Promise.all([
+    const [analyticsRes, exportRes, historyRes, reviewsRes, menuRes, tableRes] = await Promise.all([
       request(app).get('/api/analytics').set('Authorization', `Bearer ${ownerToken}`),
       request(app).get('/api/analytics/export').set('Authorization', `Bearer ${ownerToken}`),
       request(app).get('/api/orders/history').set('Authorization', `Bearer ${ownerToken}`),
       request(app).get('/api/reviews').set('Authorization', `Bearer ${ownerToken}`),
-      request(app).get('/api/staff').set('Authorization', `Bearer ${ownerToken}`),
       request(app).get('/api/menu/owner').set('Authorization', `Bearer ${ownerToken}`),
       request(app).get('/api/tables').set('Authorization', `Bearer ${ownerToken}`),
     ]);
@@ -188,7 +158,6 @@ describe('End-to-End Customer -> Owner -> Staff -> Review -> Analytics Flow', ()
     expect(exportRes.body.summary.totalRevenue).toBe(840);
     expect(historyRes.body.total).toBe(1);
     expect(reviewsRes.body.total).toBe(1);
-    expect(staffRes.body.staff.length).toBe(2);
     expect(menuRes.body.items.length).toBe(30); // 29 seeded + 1 custom
     expect(tableRes.body.tables.length).toBe(10);
   });

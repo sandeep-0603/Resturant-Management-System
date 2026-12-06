@@ -30,13 +30,12 @@ async function request(baseUrl, path, { method = 'GET', token, body } = {}) {
 async function runSmoke(baseUrl) {
   const unique = Date.now().toString().slice(-6);
   const ownerPhone = `99${unique.padStart(8, '0').slice(0, 8)}`;
-  const staffPhone = `88${unique.padStart(8, '0').slice(0, 8)}`;
 
   // 1. Health check
   const health = await request(baseUrl, '/health');
   assert.strictEqual(health.status, 200, 'Health check failed');
   assert.strictEqual(health.data.status, 'ok');
-  console.log('[Smoke] 1/9 Health check passed');
+  console.log('[Smoke] 1/8 Health check passed');
 
   // 2. Owner registration & login
   const reg = await request(baseUrl, '/api/auth/register', {
@@ -54,7 +53,7 @@ async function runSmoke(baseUrl) {
 
   const me = await request(baseUrl, '/api/auth/me', { token: ownerToken });
   assert.strictEqual(me.status, 200, 'GET /api/auth/me failed');
-  console.log('[Smoke] 2/9 Owner auth passed');
+  console.log('[Smoke] 2/8 Owner auth passed');
 
   // 3. Menu & QR tables
   const menu = await request(baseUrl, `/api/restaurants/${restaurantId}/menu`);
@@ -67,7 +66,7 @@ async function runSmoke(baseUrl) {
   assert(tables.data.tables.length >= 10, 'Seeded tables missing');
   const firstTable = tables.data.tables[0];
   assert(firstTable.qrToken, 'Table QR token missing');
-  console.log('[Smoke] 3/9 Menu & QR tables passed');
+  console.log('[Smoke] 3/8 Menu & QR tables passed');
 
   // 4. Customer order placement & tracking
   const orderRes = await request(baseUrl, `/api/restaurants/${restaurantId}/orders`, {
@@ -80,28 +79,12 @@ async function runSmoke(baseUrl) {
   });
   assert.strictEqual(orderRes.status, 201, `Order create failed: ${JSON.stringify(orderRes.data)}`);
   const orderId = orderRes.data.order._id;
-  const orderItemId = orderRes.data.order.items[0]._id;
-  const dept = orderRes.data.order.items[0].department;
 
   const track = await request(baseUrl, `/api/restaurants/${restaurantId}/orders/${orderId}`);
   assert.strictEqual(track.status, 200);
-  console.log('[Smoke] 4/9 Order placement & tracking passed');
+  console.log('[Smoke] 4/8 Order placement & tracking passed');
 
-  // 5. Owner Staff Directory creation (no separate staff login)
-  const staffCreate = await request(baseUrl, '/api/staff', {
-    method: 'POST',
-    token: ownerToken,
-    body: {
-      name: 'Smoke Chef',
-      phone: staffPhone,
-      role: 'chef',
-      department: dept,
-    },
-  });
-  assert.strictEqual(staffCreate.status, 201, `Staff create failed: ${JSON.stringify(staffCreate.data)}`);
-  console.log('[Smoke] 5/9 Owner staff directory passed');
-
-  // 6. Owner order workflow (confirmed -> preparing -> ready -> delivered) & payment (paid)
+  // 5. Owner order workflow (confirmed -> preparing -> ready -> delivered) & payment (paid)
   for (const status of ['confirmed', 'preparing', 'ready', 'delivered']) {
     const res = await request(baseUrl, `/api/orders/${orderId}/status`, {
       method: 'PATCH',
@@ -117,9 +100,9 @@ async function runSmoke(baseUrl) {
   });
   assert.strictEqual(payRes.status, 200, 'Payment update failed');
   assert.strictEqual(payRes.data.order.paymentStatus, 'paid');
-  console.log('[Smoke] 6/9 Order workflow & payment passed');
+  console.log('[Smoke] 5/8 Order workflow & payment passed');
 
-  // 7. Customer review & owner review list
+  // 6. Customer review & owner review list
   const review = await request(baseUrl, `/api/restaurants/${restaurantId}/reviews`, {
     method: 'POST',
     body: { rating: 5, comment: 'Smoke test review', orderId },
@@ -129,24 +112,24 @@ async function runSmoke(baseUrl) {
   const ownerReviews = await request(baseUrl, '/api/reviews', { token: ownerToken });
   assert.strictEqual(ownerReviews.status, 200);
   assert(ownerReviews.data.reviews.length >= 1);
-  console.log('[Smoke] 7/9 Reviews passed');
+  console.log('[Smoke] 6/8 Reviews passed');
 
-  // 8. Analytics & export
+  // 7. Analytics & export
   const analytics = await request(baseUrl, '/api/analytics', { token: ownerToken });
   assert.strictEqual(analytics.status, 200);
   assert(analytics.data.analytics.totalOrders >= 1);
 
   const exported = await request(baseUrl, '/api/analytics/export', { token: ownerToken });
   assert.strictEqual(exported.status, 200);
-  console.log('[Smoke] 8/9 Analytics & export passed');
+  console.log('[Smoke] 7/8 Analytics & export passed');
 
-  // 9. Order history
+  // 8. Order history
   const history = await request(baseUrl, '/api/orders/history', { token: ownerToken });
   assert.strictEqual(history.status, 200);
   assert(history.data.orders.length >= 1);
-  console.log('[Smoke] 9/9 Order history passed');
+  console.log('[Smoke] 8/8 Order history passed');
 
-  console.log('[Smoke] ALL 9 SMOKE CHECKS PASSED');
+  console.log('[Smoke] ALL 8 SMOKE CHECKS PASSED');
 }
 
 async function main() {

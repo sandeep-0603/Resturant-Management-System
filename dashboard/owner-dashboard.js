@@ -191,7 +191,6 @@ function detachRestaurantListeners() {
         orderSocket.disconnect();
         orderSocket = null;
     }
-    if (typeof detachStaffListener === 'function') detachStaffListener();
     if (typeof detachOrderHistoryListener === 'function') detachOrderHistoryListener();
 }
 
@@ -373,8 +372,7 @@ function handleLogout() {
     document.getElementById('ownerAuth').style.display   = 'flex';
     document.getElementById('loginIdentifier').value     = '';
     document.getElementById('loginPassword').value       = '';
-    // Reset staff data from module
-    if (typeof detachStaffListener === 'function') detachStaffListener();
+    // Reset order history data
     if (typeof detachOrderHistoryListener === 'function') detachOrderHistoryListener();
     showLogin();
 }
@@ -387,10 +385,7 @@ function openDashboard() {
     prefillQrBaseUrl();
     initializeDashboard();
     loadAnalytics();
-    // Initialize new modules
-    if (typeof setupStaffListener === 'function') setupStaffListener();
     if (typeof setupOrderHistoryListener === 'function') setupOrderHistoryListener();
-    if (typeof initStaffForm === 'function') initStaffForm();
     switchTab('orders'); // start on Orders tab
 }
 

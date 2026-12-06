@@ -1,17 +1,3 @@
-const DEPARTMENT_BY_CATEGORY = {
-  'Starters': 'general',
-  'Main Course': 'indian',
-  'Indian Breads': 'indian',
-  'Rice': 'indian',
-  'Snacks': 'snacks',
-  'Desserts': 'desserts',
-  'Drinks': 'beverages',
-};
-
-function departmentForCategory(category) {
-  return DEPARTMENT_BY_CATEGORY[category] || 'general';
-}
-
 const ORDER_STATUSES = ['pending', 'confirmed', 'preparing', 'ready', 'delivered', 'cancelled'];
 const PAYMENT_STATUSES = ['unpaid', 'paid', 'refunded'];
 
@@ -37,7 +23,6 @@ function isValidPaymentStatus(status) {
 module.exports = {
   ORDER_STATUSES,
   PAYMENT_STATUSES,
-  departmentForCategory,
   canTransition,
   isValidPaymentStatus,
 };

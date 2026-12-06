@@ -19,7 +19,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 let app, mongod;
 let ownerAToken, ownerBToken;
 let restaurantAId, restaurantBId;
-let staffAToken, menuAId, orderAId, orderAItemId;
+let nonOwnerToken, menuAId, orderAId;
 
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
@@ -41,8 +41,8 @@ beforeAll(async () => {
   restaurantAId = rA.body.restaurant.id;
   restaurantBId = rB.body.restaurant.id;
 
-  staffAToken = jwt.sign(
-    { id: new mongoose.Types.ObjectId(), role: 'chef', restaurantId: restaurantAId },
+  nonOwnerToken = jwt.sign(
+    { id: new mongoose.Types.ObjectId(), role: 'customer', restaurantId: restaurantAId },
     process.env.JWT_SECRET,
     { expiresIn: '1h' }
   );
@@ -56,8 +56,7 @@ beforeAll(async () => {
     tableNumber: 1,
     items: [{ menuItemId: menuAId, quantity: 1 }],
   });
-  orderAId     = orderRes.body.order._id;
-  orderAItemId = orderRes.body.order.items[0]._id;
+  orderAId = orderRes.body.order._id;
 }, 60_000);
 
 afterAll(async () => {
@@ -77,7 +76,6 @@ describe('JWT & Authentication Hardening', () => {
       ['get', '/api/reviews'],
       ['get', '/api/analytics'],
       ['get', '/api/analytics/export'],
-      ['get', '/api/staff'],
       ['get', '/api/tables'],
       ['get', '/api/restaurants/me'],
     ];
@@ -112,7 +110,7 @@ describe('JWT & Authentication Hardening', () => {
 });
 
 describe('Role & Privilege Escalation Prevention', () => {
-  test('403 — non-owner token cannot access owner-only routes (orders, payment, analytics, reviews, settings, staff CRUD)', async () => {
+  test('401/403 — non-owner token cannot access owner-only routes (orders, payment, analytics, reviews, settings, menu, tables)', async () => {
     const ownerOnlyRoutes = [
       ['get', '/api/orders'],
       ['get', '/api/orders/history'],
@@ -122,15 +120,13 @@ describe('Role & Privilege Escalation Prevention', () => {
       ['get', '/api/analytics/export'],
       ['get', '/api/reviews'],
       ['put', '/api/restaurants/me'],
-      ['get', '/api/staff'],
-      ['post', '/api/staff'],
       ['post', '/api/menu'],
       ['post', '/api/tables'],
     ];
 
     for (const [method, path] of ownerOnlyRoutes) {
-      const res = await request(app)[method](path).set('Authorization', `Bearer ${staffAToken}`).send({});
-      expect(res.statusCode).toBe(403);
+      const res = await request(app)[method](path).set('Authorization', `Bearer ${nonOwnerToken}`).send({});
+      expect([401, 403]).toContain(res.statusCode);
     }
   });
 });

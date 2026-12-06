@@ -13,7 +13,7 @@ let app, mongod;
 // ── Shared state ───────────────────────────────────────────────────────────────
 let ownerAToken, ownerBToken;
 let restaurantAId, restaurantBId;
-let staffId, menuItemId, tableId;
+let menuItemId, tableId;
 
 // ── Setup ──────────────────────────────────────────────────────────────────────
 beforeAll(async () => {
@@ -50,124 +50,6 @@ afterAll(async () => {
   }
   await mongod.stop();
 }, 15_000);
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// STAFF CRUD
-// ═══════════════════════════════════════════════════════════════════════════════
-describe('Staff CRUD — POST /api/staff', () => {
-  test('201 — owner creates a staff member', async () => {
-    const res = await request(app)
-      .post('/api/staff')
-      .set('Authorization', `Bearer ${ownerAToken}`)
-      .send({ name: 'Chef Ram', phone: '8000000001', password: 'Chef@1234', role: 'chef', department: 'indian' });
-
-    expect(res.statusCode).toBe(201);
-    expect(res.body.staff).toMatchObject({ name: 'Chef Ram', role: 'chef' });
-    expect(res.body.staff).not.toHaveProperty('passwordHash');
-    staffId = res.body.staff._id;
-  });
-
-  test('401 — unauthenticated request is blocked', async () => {
-    const res = await request(app).post('/api/staff')
-      .send({ name: 'Ghost', phone: '8000000099', password: 'Ghost@1234' });
-    expect(res.statusCode).toBe(401);
-  });
-
-  test('403 — staff token cannot create staff (owner-only)', async () => {
-    // Staff token has role≠owner — requireOwner should reject it
-    const jwt = require('jsonwebtoken');
-    const staffToken = jwt.sign(
-      { id: new mongoose.Types.ObjectId(), role: 'waiter', restaurantId: restaurantAId },
-      process.env.JWT_SECRET, { expiresIn: '1h' }
-    );
-    const res = await request(app)
-      .post('/api/staff')
-      .set('Authorization', `Bearer ${staffToken}`)
-      .send({ name: 'X', phone: '8000000098', password: 'Test@1234' });
-    expect(res.statusCode).toBe(403);
-  });
-
-  test('400 — weak password rejected', async () => {
-    const res = await request(app)
-      .post('/api/staff')
-      .set('Authorization', `Bearer ${ownerAToken}`)
-      .send({ name: 'Weak', phone: '8000000002', password: 'weak' });
-    expect(res.statusCode).toBe(400);
-  });
-
-  test('409 — duplicate phone rejected', async () => {
-    const res = await request(app)
-      .post('/api/staff')
-      .set('Authorization', `Bearer ${ownerAToken}`)
-      .send({ name: 'Chef Ram Dup', phone: '8000000001', password: 'Chef@1234' });
-    expect(res.statusCode).toBe(409);
-  });
-});
-
-describe('Staff CRUD — GET /api/staff', () => {
-  test('200 — owner lists own staff', async () => {
-    const res = await request(app)
-      .get('/api/staff')
-      .set('Authorization', `Bearer ${ownerAToken}`);
-    expect(res.statusCode).toBe(200);
-    expect(res.body.staff.length).toBeGreaterThanOrEqual(1);
-    // passwordHash must never appear
-    res.body.staff.forEach(s => expect(s).not.toHaveProperty('passwordHash'));
-  });
-
-  test('isolation — owner B sees zero staff (none created for B)', async () => {
-    const res = await request(app)
-      .get('/api/staff')
-      .set('Authorization', `Bearer ${ownerBToken}`);
-    expect(res.statusCode).toBe(200);
-    expect(res.body.staff.length).toBe(0);
-  });
-
-  test('200 — get single staff member', async () => {
-    const res = await request(app)
-      .get(`/api/staff/${staffId}`)
-      .set('Authorization', `Bearer ${ownerAToken}`);
-    expect(res.statusCode).toBe(200);
-    expect(res.body.staff._id).toBe(staffId);
-  });
-
-  test('404 — owner B cannot access owner A staff member', async () => {
-    const res = await request(app)
-      .get(`/api/staff/${staffId}`)
-      .set('Authorization', `Bearer ${ownerBToken}`);
-    expect(res.statusCode).toBe(404);
-  });
-});
-
-describe('Staff CRUD — PATCH /api/staff/:id', () => {
-  test('200 — owner updates own staff', async () => {
-    const res = await request(app)
-      .patch(`/api/staff/${staffId}`)
-      .set('Authorization', `Bearer ${ownerAToken}`)
-      .send({ department: 'chinese', salary: 25000 });
-    expect(res.statusCode).toBe(200);
-    expect(res.body.staff.department).toBe('chinese');
-    expect(res.body.staff.salary).toBe(25000);
-  });
-
-  test('404 — owner B cannot update owner A staff', async () => {
-    const res = await request(app)
-      .patch(`/api/staff/${staffId}`)
-      .set('Authorization', `Bearer ${ownerBToken}`)
-      .send({ department: 'general' });
-    expect(res.statusCode).toBe(404);
-  });
-});
-
-describe('Staff CRUD — DELETE /api/staff/:id (soft)', () => {
-  test('200 — deactivates staff (soft delete)', async () => {
-    const res = await request(app)
-      .delete(`/api/staff/${staffId}`)
-      .set('Authorization', `Bearer ${ownerAToken}`);
-    expect(res.statusCode).toBe(200);
-    expect(res.body.staff.status).toBe('inactive');
-  });
-});
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // MENU CRUD

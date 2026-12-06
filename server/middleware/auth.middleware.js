@@ -24,13 +24,11 @@ function protect(req, res, next) {
   const token = authHeader.split(' ')[1];
   try {
     req.user = verifyToken(token); // { id, role, iat, exp }
-    if (req.user.role === 'owner') {
-      req.user.restaurantId = req.user.id;
-    }
-    if (!req.user.role || (req.user.role !== 'owner' && !req.user.restaurantId)) {
+    if (req.user.role !== 'owner') {
       return res.status(401).json({ error: 'Invalid authentication claims.' });
     }
-    if (req.user.role === 'owner' && !req.user.restaurantId) {
+    req.user.restaurantId = req.user.id;
+    if (!req.user.restaurantId) {
       return res.status(401).json({ error: 'Invalid authentication claims.' });
     }
     next();

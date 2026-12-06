@@ -18,7 +18,6 @@ Base URL: `http://localhost:5000` (configurable via `PORT` in `server/.env`)
 - `POST /api/auth/register` — Register a restaurant owner (`{ name, email, phone, countryCode?, password }`).
 - `POST /api/auth/login` — Owner login (`{ email?, phone?, password }`).
 - `GET /api/auth/me` — Get authenticated owner profile (`Authorization: Bearer <token>`).
-- `POST /api/auth/staff/login` — Staff login (`{ phone, password }`).
 
 ## Owner Routes (JWT `role: "owner"`)
 - `GET /api/restaurants/me` — Get own restaurant settings.
@@ -36,17 +35,9 @@ Base URL: `http://localhost:5000` (configurable via `PORT` in `server/.env`)
 - `GET /api/orders` — List orders (`?status=&tableNumber=&startDate=&endDate=&page=&limit=`).
 - `GET /api/orders/history` — Paginated, date-filtered order history.
 - `GET /api/orders/:orderId` — Get single order.
-- `PATCH /api/orders/:orderId/status` — Transition order status (`pending -> confirmed -> preparing -> ready -> served -> delivered -> paid` or `cancelled`).
+- `PATCH /api/orders/:orderId/status` — Transition order status (`pending -> confirmed -> preparing -> ready -> delivered` or `cancelled`).
+- `PATCH /api/orders/:orderId/payment` — Update payment status (`{ paymentStatus: "paid" | "unpaid" | "refunded", paymentMethod? }`).
 - `GET /api/reviews` — List all reviews with moderation status.
 - `PATCH /api/reviews/:id/status` — Moderate review (`{ status: "visible" | "hidden" }`).
 - `GET /api/analytics` — Live analytics summary (`?startDate=&endDate=`).
 - `GET /api/analytics/export` — Downloadable JSON analytics report.
-- `GET /api/staff` — List staff members.
-- `POST /api/staff` — Create staff member.
-- `GET /api/staff/:id` — Get single staff member.
-- `PATCH /api/staff/:id` — Update staff member / mark salary paid.
-- `DELETE /api/staff/:id` — Soft-deactivate staff member.
-
-## Staff Routes (JWT `role` in staff roles)
-- `GET /api/staff/orders` — List orders containing items in the staff member's department.
-- `PATCH /api/staff/orders/:orderId/items/:itemId/status` — Transition item status (`pending -> accepted -> preparing -> ready` for kitchen/bar, `ready -> served` for waiter/host/delivery).

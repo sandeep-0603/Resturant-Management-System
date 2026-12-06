@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const MenuItem = require('../models/MenuItem');
 const Table = require('../models/Table');
-const { departmentForCategory, canTransition, isValidPaymentStatus } = require('../services/order.service');
+const { canTransition, isValidPaymentStatus } = require('../services/order.service');
 
 function getSocket(io) {
   return io || global.__smartRestaurantIO;
@@ -50,7 +50,6 @@ async function createOrder(req, res, next) {
       if (!menuItem) {
         return res.status(400).json({ error: 'An item is unavailable or does not belong to this restaurant.' });
       }
-      const department = departmentForCategory(menuItem.category);
       const lineTotal = menuItem.price * quantity;
       subtotal += lineTotal;
       orderItems.push({
@@ -60,7 +59,6 @@ async function createOrder(req, res, next) {
         quantity,
         category: menuItem.category,
         specialInstructions: String(requested.specialInstructions || '').trim(),
-        department,
         status: 'pending',
       });
     }

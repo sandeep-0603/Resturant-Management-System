@@ -71,7 +71,6 @@ test('customer creates an order with server-calculated totals and occupied table
   expect(res.body.order.totalAmount).toBe(462);
   expect(res.body.order.items).toHaveLength(1);
   expect(res.body.order.items[0].status).toBe('pending');
-  expect(res.body.order.items[0].department).toBe('general');
 
   const table = await Table.findOne({ restaurant: restaurantId, tableNumber: 3 }).lean();
   expect(table.status).toBe('occupied');

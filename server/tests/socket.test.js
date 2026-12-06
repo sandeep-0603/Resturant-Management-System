@@ -17,9 +17,9 @@ const WebSocket = require('ws');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 let app, srv, port, mongod;
-let ownerAToken, ownerBToken, staffAToken;
+let ownerAToken, ownerBToken;
 let restaurantAId, restaurantBId;
-let menuAId, orderId, orderItemId;
+let menuAId, orderId;
 
 function connectSocketClient(token) {
   return new Promise((resolve, reject) => {

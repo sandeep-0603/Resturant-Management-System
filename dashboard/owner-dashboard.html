@@ -220,13 +220,12 @@
                 Settings</button>
             <button class="nav-tab" data-tab="reviews" onclick="switchTab('reviews')">&#11088; Reviews</button>
             <button class="nav-tab" data-tab="analytics" onclick="switchTab('analytics')">&#128202; Analytics</button>
-            <button class="nav-tab" data-tab="staff" onclick="switchTab('staff')">&#128101; Staff</button>
             <button class="nav-tab" data-tab="orderhistory" onclick="switchTab('orderhistory')">&#128220; Order
                 History</button>
         </div>
 
         <div id="orders-section" class="section active">
-            <div class="staff-filter-bar" id="ordersFilterBar" style="margin-bottom:16px;">
+            <div id="ordersFilterBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
                 <button type="button" class="nav-tab active" data-order-filter="all" onclick="setOrderFilter('all', this)">All</button>
                 <button type="button" class="nav-tab" data-order-filter="pending" onclick="setOrderFilter('pending', this)">Pending</button>
                 <button type="button" class="nav-tab" data-order-filter="confirmed" onclick="setOrderFilter('confirmed', this)">Confirmed</button>
@@ -459,105 +458,6 @@
             </div>
         </div>
 
-        <!-- ═══ STAFF MANAGEMENT SECTION ═══ -->
-        <div id="staff-section" class="section">
-            <div class="staff-header-bar">
-                <h2>👥 Staff Management</h2>
-                <div class="staff-counts">
-                    <span>Total: <strong id="staffTotalCount">0</strong></span>
-                    <span>Active: <strong id="staffActiveCount">0</strong></span>
-                </div>
-            </div>
-
-            <div id="staffSuccessMsg" class="staff-success-msg" style="display:none;"></div>
-
-            <!-- Add Staff Form -->
-            <form id="addStaffForm" class="staff-form" onsubmit="addStaff(event)">
-                <h3>➕ Add New Staff Member</h3>
-                <div id="staffFormError" class="staff-form-error" style="display:none;"></div>
-                <div class="staff-form-grid">
-                    <div class="staff-form-group">
-                        <label for="staffId">Staff ID *</label>
-                        <input type="text" id="staffId" placeholder="e.g., S001" required>
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="staffName">Full Name *</label>
-                        <input type="text" id="staffName" placeholder="e.g., Sandeep L" required>
-                    </div>
-                    <div class="staff-78-group">
-                        <label for="staffPhone">Phone Number *</label>
-                        <input type="tel" id="staffPhone" placeholder="10-digit number" maxlength="10"
-                            inputmode="numeric" required>
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="staffWorkType">Work Type *</label>
-                        <select id="staffWorkType" required>
-                            <option value="">Select Work Type</option>
-                            <option value="chef">Chef</option>
-                            <option value="cook">Cook</option>
-                            <option value="server">Server</option>
-                            <option value="cleaner">Cleaner</option>
-                            <option value="cashier">Cashier</option>
-                            <option value="host">Host</option>
-                            <option value="bartender">Bartender</option>
-                            <option value="delivery">Delivery</option>
-                        </select>
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="staffAge">Age *</label>
-                        <input type="number" id="staffAge" placeholder="e.g., 25" min="18" required>
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="staffJoiningDate">Joining Date *</label>
-                        <input type="date" id="staffJoiningDate" required>
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="staffSalary">Monthly Salary (₹) *</label>
-                        <input type="number" id="staffSalary" placeholder="e.g., 15000" min="1" required>
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="staffSalaryDay">Salary Day (1-28)</label>
-                        <input type="number" id="staffSalaryDay" value="1" min="1" max="28">
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="staffDepartment">Department *</label>
-                        <select id="staffDepartment" required>
-                            <option value="general">General</option>
-                            <option value="indian">Indian</option>
-                            <option value="chinese">Chinese</option>
-                            <option value="continental">Continental</option>
-                            <option value="desserts">Desserts</option>
-                            <option value="beverages">Beverages</option>
-                            <option value="snacks">Snacks</option>
-                            <option value="service">Service</option>
-                        </select>
-                    </div>
-                </div>
-                <button type="submit" class="btn-add-staff">➕ Add Staff Member</button>
-            </form>
-
-            <!-- Staff Filters -->
-            <div class="staff-filter-bar">
-                <input type="text" id="staffSearchInput" placeholder="🔍 Search by name..." oninput="onStaffSearch()">
-                <select id="staffFilterWorkType" onchange="onStaffFilterWorkType()">
-                    <option value="">All Work Types</option>
-                    <option value="chef">Chef</option>
-                    <option value="cook">Cook</option>
-                    <option value="server">Server</option>
-                    <option value="cleaner">Cleaner</option>
-                    <option value="cashier">Cashier</option>
-                    <option value="host">Host</option>
-                    <option value="bartender">Bartender</option>
-                    <option value="delivery">Delivery</option>
-                </select>
-            </div>
-
-            <!-- Staff Table -->
-            <div class="staff-table-wrapper">
-                <div id="staff-table-container"></div>
-            </div>
-        </div>
-
         <!-- ═══ ORDER HISTORY SECTION ═══ -->
         <div id="orderhistory-section" class="section">
             <div class="oh-header">
@@ -587,70 +487,6 @@
             </div>
         </div>
 
-    </div>
-
-    <!-- ═══ STAFF EDIT MODAL ═══ -->
-    <div id="staffEditModal" class="modal" onclick="if(event.target===this) closeStaffEditModal()">
-        <div class="modal-content staff-edit-modal-content">
-            <div class="modal-header">Edit Staff Member</div>
-            <div class="modal-body">
-                <div id="staffEditError" class="staff-form-error" style="display:none;"></div>
-                <div class="staff-form-grid">
-                    <div class="staff-form-group">
-                        <label for="editStaffId">Staff ID</label>
-                        <input type="text" id="editStaffId">
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="editStaffName">Full Name</label>
-                        <input type="text" id="editStaffName">
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="editStaffPhone">Phone Number</label>
-                        <input type="tel" id="editStaffPhone" maxlength="10">
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="editStaffWorkType">Work Type</label>
-                        <select id="editStaffWorkType">
-                            <option value="chef">Chef</option>
-                            <option value="cook">Cook</option>
-                            <option value="server">Server</option>
-                            <option value="cleaner">Cleaner</option>
-                            <option value="cashier">Cashier</option>
-                            <option value="host">Host</option>
-                            <option value="bartender">Bartender</option>
-                            <option value="delivery">Delivery</option>
-                        </select>
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="editStaffAge">Age</label>
-                        <input type="number" id="editStaffAge" min="18">
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="editStaffJoiningDate">Joining Date</label>
-                        <input type="date" id="editStaffJoiningDate">
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="editStaffSalary">Monthly Salary (₹)</label>
-                        <input type="number" id="editStaffSalary" min="1">
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="editStaffSalaryDay">Salary Day (1-28)</label>
-                        <input type="number" id="editStaffSalaryDay" min="1" max="28">
-                    </div>
-                    <div class="staff-form-group">
-                        <label for="editStaffStatus">Status</label>
-                        <select id="editStaffStatus">
-                            <option value="active">Active</option>
-                            <option value="inactive">Inactive</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-actions">
-                <button class="btn-save" onclick="saveStaffEdit()">Save Changes</button>
-                <button class="btn-cancel" onclick="closeStaffEditModal()">Cancel</button>
-            </div>
-        </div>
     </div>
 
     <div id="editModal" class="modal" onclick="if(event.target===this) closeEditModal()">
@@ -698,7 +534,6 @@
     <script src="../js/api-client.js"></script>
     <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
     <script src="owner-dashboard.js"></script>
-    <script src="staff-management.js"></script>
     <script src="order-history.js"></script>
 </body>
 
