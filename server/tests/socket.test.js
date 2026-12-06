@@ -192,12 +192,26 @@ describe('Socket.IO Authentication, Rooms & Real-Time Events', () => {
     expect(statusEvt.orderId).toBe(orderId);
     expect(statusEvt.status).toBe('confirmed');
 
-    // Owner marks payment Paid -> customer receives order:paymentUpdate
+    // Owner delivers order -> customer receives order:statusUpdate
+    const deliverPromise = customerClient.waitForEvent('order:statusUpdate');
+    await request(app)
+      .patch(`/api/orders/${orderId}/status`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ status: 'delivered' });
+    const deliverEvt = await deliverPromise;
+    expect(deliverEvt.status).toBe('delivered');
+
+    // Owner marks payment Paid -> customer receives order:paymentUpdate and owner receives table:statusUpdate
     const payUpdatePromise = customerClient.waitForEvent('order:paymentUpdate');
+    const tableUpdatePromise = ownerClient.waitForEvent('table:statusUpdate');
     await request(app)
       .patch(`/api/orders/${orderId}/payment`)
       .set('Authorization', `Bearer ${ownerAToken}`)
       .send({ paymentStatus: 'paid' });
+
+    const tableEvt = await tableUpdatePromise;
+    expect(tableEvt.tableNumber).toBe(1);
+    expect(tableEvt.status).toBe('available');
 
     const payEvt = await payUpdatePromise;
     expect(payEvt.orderId).toBe(orderId);
@@ -212,24 +226,32 @@ describe('Socket.IO Authentication, Rooms & Real-Time Events', () => {
   });
 
   test('reconnection restores room subscription and receives subsequent updates', async () => {
+    const reconnectOrder = await request(app)
+      .post(`/api/restaurants/${restaurantAId}/orders`)
+      .send({
+        tableNumber: 1,
+        items: [{ menuItemId: menuAId, quantity: 1 }],
+      });
+    const reconnectOrderId = reconnectOrder.body.order._id;
+
     const client1 = await connectSocketClient(null);
-    client1.emit('join:order', { orderId, restaurantId: restaurantAId });
+    client1.emit('join:order', { orderId: reconnectOrderId, restaurantId: restaurantAId });
     await new Promise((r) => setTimeout(r, 80));
     client1.ws.close();
 
     // Simulate reconnect with fresh socket and re-emit join:order
     const client2 = await connectSocketClient(null);
-    client2.emit('join:order', { orderId, restaurantId: restaurantAId });
+    client2.emit('join:order', { orderId: reconnectOrderId, restaurantId: restaurantAId });
     await new Promise((r) => setTimeout(r, 80));
 
     const updatePromise = client2.waitForEvent('order:statusUpdate');
     await request(app)
-      .patch(`/api/orders/${orderId}/status`)
+      .patch(`/api/orders/${reconnectOrderId}/status`)
       .set('Authorization', `Bearer ${ownerAToken}`)
-      .send({ status: 'preparing' });
+      .send({ status: 'confirmed' });
 
     const evt = await updatePromise;
-    expect(evt.status).toBe('preparing');
+    expect(evt.status).toBe('confirmed');
     client2.ws.close();
   });
 });

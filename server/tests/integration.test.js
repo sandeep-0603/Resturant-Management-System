@@ -104,8 +104,14 @@ describe('End-to-End Customer -> Owner -> Review -> Analytics Flow', () => {
     expect(occupiedTable.status).toBe('occupied');
   });
 
-  test('Step 5: Owner transitions order through confirmed -> preparing -> ready -> delivered and marks payment Paid', async () => {
-    for (const status of ['confirmed', 'preparing', 'ready', 'delivered']) {
+  test('Step 5: Owner transitions order through confirmed -> delivered and marks payment Paid', async () => {
+    const prepReject = await request(app)
+      .patch(`/api/orders/${orderId}/status`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ status: 'preparing' });
+    expect(prepReject.statusCode).toBe(409);
+
+    for (const status of ['confirmed', 'delivered']) {
       const res = await request(app)
         .patch(`/api/orders/${orderId}/status`)
         .set('Authorization', `Bearer ${ownerToken}`)

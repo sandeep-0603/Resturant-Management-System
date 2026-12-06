@@ -157,13 +157,21 @@ describe('Cross-Tenant Isolation', () => {
 });
 
 describe('Business Logic & Integrity Enforcement', () => {
-  test('409 — duplicate order on already-occupied table is rejected', async () => {
+  test('201 — additional order on occupied table is allowed and keeps table occupied', async () => {
     const res = await request(app)
       .post(`/api/restaurants/${restaurantAId}/orders`)
       .send({
         tableNumber: 1,
         items: [{ menuItemId: menuAId, quantity: 1 }],
       });
+    expect(res.statusCode).toBe(201);
+  });
+
+  test('409 — marking order paid before delivered is rejected', async () => {
+    const res = await request(app)
+      .patch(`/api/orders/${orderAId}/payment`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ paymentStatus: 'paid' });
     expect(res.statusCode).toBe(409);
   });
 

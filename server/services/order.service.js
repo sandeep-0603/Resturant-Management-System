@@ -3,9 +3,9 @@ const PAYMENT_STATUSES = ['unpaid', 'paid', 'refunded'];
 
 const STATUS_TRANSITIONS = {
   pending:   ['confirmed', 'cancelled'],
-  confirmed: ['preparing', 'ready', 'delivered', 'cancelled'],
-  preparing: ['ready', 'delivered', 'cancelled'],
-  ready:     ['delivered', 'cancelled'],
+  confirmed: ['delivered', 'cancelled'],
+  preparing: ['delivered', 'cancelled'], // legacy compatibility
+  ready:     ['delivered', 'cancelled'], // legacy compatibility
   served:    ['delivered', 'cancelled'], // legacy compatibility
   delivered: [],
   paid:      [], // legacy compatibility

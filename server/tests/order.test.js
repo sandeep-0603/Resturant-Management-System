@@ -137,3 +137,44 @@ test('owner payment endpoint updates paymentStatus separately from delivery stat
     .send({ paymentStatus: 'paid' });
   expect(dupRes.statusCode).toBe(409);
 });
+
+test('table remains occupied while another unpaid order exists and becomes available only when all orders are paid', async () => {
+  const menuRes = await request(app).get(`/api/restaurants/${restaurantId}/menu`);
+  const paneer = menuRes.body.items.find((item) => item.name === 'Paneer Tikka');
+
+  const ord1 = await request(app)
+    .post(`/api/restaurants/${restaurantId}/orders`)
+    .send({ tableNumber: 4, items: [{ menuItemId: paneer._id, quantity: 1 }] });
+  expect(ord1.statusCode).toBe(201);
+
+  const ord2 = await request(app)
+    .post(`/api/restaurants/${restaurantId}/orders`)
+    .send({ tableNumber: 4, items: [{ menuItemId: paneer._id, quantity: 1 }] });
+  expect(ord2.statusCode).toBe(201);
+
+  const id1 = ord1.body.order._id;
+  const id2 = ord2.body.order._id;
+
+  // Paying before delivered must fail with 409
+  const earlyPay = await request(app)
+    .patch(`/api/orders/${id1}/payment`)
+    .set('Authorization', `Bearer ${ownerToken}`)
+    .send({ paymentStatus: 'paid' });
+  expect(earlyPay.statusCode).toBe(409);
+
+  // Confirm -> Deliver -> Pay order 1; table 4 must remain occupied because order 2 is unpaid
+  await request(app).patch(`/api/orders/${id1}/status`).set('Authorization', `Bearer ${ownerToken}`).send({ status: 'confirmed' });
+  await request(app).patch(`/api/orders/${id1}/status`).set('Authorization', `Bearer ${ownerToken}`).send({ status: 'delivered' });
+  await request(app).patch(`/api/orders/${id1}/payment`).set('Authorization', `Bearer ${ownerToken}`).send({ paymentStatus: 'paid' });
+
+  let table4 = await Table.findOne({ restaurant: restaurantId, tableNumber: 4 }).lean();
+  expect(table4.status).toBe('occupied');
+
+  // Confirm -> Deliver -> Pay order 2; now table 4 becomes available
+  await request(app).patch(`/api/orders/${id2}/status`).set('Authorization', `Bearer ${ownerToken}`).send({ status: 'confirmed' });
+  await request(app).patch(`/api/orders/${id2}/status`).set('Authorization', `Bearer ${ownerToken}`).send({ status: 'delivered' });
+  await request(app).patch(`/api/orders/${id2}/payment`).set('Authorization', `Bearer ${ownerToken}`).send({ paymentStatus: 'paid' });
+
+  table4 = await Table.findOne({ restaurant: restaurantId, tableNumber: 4 }).lean();
+  expect(table4.status).toBe('available');
+});

@@ -222,6 +222,7 @@
             <button class="nav-tab" data-tab="analytics" onclick="switchTab('analytics')">&#128202; Analytics</button>
             <button class="nav-tab" data-tab="orderhistory" onclick="switchTab('orderhistory')">&#128220; Order
                 History</button>
+            <button class="nav-tab" data-tab="staff" onclick="switchTab('staff')">&#128101; Staff</button>
         </div>
 
         <div id="orders-section" class="section active">
@@ -229,8 +230,6 @@
                 <button type="button" class="nav-tab active" data-order-filter="all" onclick="setOrderFilter('all', this)">All</button>
                 <button type="button" class="nav-tab" data-order-filter="pending" onclick="setOrderFilter('pending', this)">Pending</button>
                 <button type="button" class="nav-tab" data-order-filter="confirmed" onclick="setOrderFilter('confirmed', this)">Confirmed</button>
-                <button type="button" class="nav-tab" data-order-filter="preparing" onclick="setOrderFilter('preparing', this)">Preparing</button>
-                <button type="button" class="nav-tab" data-order-filter="ready" onclick="setOrderFilter('ready', this)">Ready</button>
                 <button type="button" class="nav-tab" data-order-filter="delivered" onclick="setOrderFilter('delivered', this)">Delivered</button>
                 <button type="button" class="nav-tab" data-order-filter="unpaid" onclick="setOrderFilter('unpaid', this)">Unpaid</button>
             </div>
@@ -487,6 +486,96 @@
             </div>
         </div>
 
+        <div id="staff-section" class="section">
+            <div class="staff-header-bar">
+                <h2>&#128101; Staff Management (HR &amp; Salary Records)</h2>
+                <div class="staff-counts" id="staffCounts">Total: <strong>0</strong> &bull; Active: <strong>0</strong> &bull; Salary Paid: <strong>0</strong> &bull; Pending: <strong>0</strong></div>
+            </div>
+
+            <div id="staffSuccessMsg" class="staff-success-msg" style="display:none;"></div>
+
+            <div class="staff-form">
+                <h3>&#10133; Add Staff Member</h3>
+                <div id="staffFormError" class="staff-form-error" style="display:none;"></div>
+                <div class="staff-form-grid">
+                    <div class="staff-form-group">
+                        <label>Staff ID</label>
+                        <input type="text" id="staffIdInput" placeholder="e.g. STF-101 (auto if blank)">
+                    </div>
+                    <div class="staff-form-group">
+                        <label>Full Name *</label>
+                        <input type="text" id="staffNameInput" placeholder="e.g. Rahul Sharma">
+                    </div>
+                    <div class="staff-form-group">
+                        <label>Phone Number</label>
+                        <input type="tel" id="staffPhoneInput" placeholder="e.g. 9876543210">
+                    </div>
+                    <div class="staff-form-group">
+                        <label>Designation</label>
+                        <input type="text" id="staffDesignationInput" placeholder="e.g. Chef, Waiter, Cashier">
+                    </div>
+                    <div class="staff-form-group">
+                        <label>Address</label>
+                        <input type="text" id="staffAddressInput" placeholder="e.g. 12 MG Road, Pune">
+                    </div>
+                    <div class="staff-form-group">
+                        <label>Joining Date</label>
+                        <input type="date" id="staffJoiningDateInput">
+                    </div>
+                    <div class="staff-form-group">
+                        <label>Monthly Salary (&#8377;)</label>
+                        <input type="number" id="staffSalaryInput" min="0" placeholder="e.g. 18000">
+                    </div>
+                    <div class="staff-form-group">
+                        <label>Salary Payment Day (1-28)</label>
+                        <input type="number" id="staffSalaryDayInput" min="1" max="28" value="1">
+                    </div>
+                    <div class="staff-form-group">
+                        <label>Salary Status</label>
+                        <select id="staffSalaryStatusInput">
+                            <option value="pending">Pending</option>
+                            <option value="paid">Paid</option>
+                        </select>
+                    </div>
+                </div>
+                <button type="button" class="btn-add-staff" onclick="addStaffMember()">&#10133; Add Staff Member</button>
+            </div>
+
+            <div class="staff-filter-bar">
+                <input type="text" id="staffSearchInput" placeholder="&#128269; Search by name, ID, phone, or designation..." oninput="renderStaff()">
+                <select id="staffStatusFilter" onchange="renderStaff()">
+                    <option value="all">All Status</option>
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                </select>
+                <select id="staffSalaryFilter" onchange="renderStaff()">
+                    <option value="all">All Salary Status</option>
+                    <option value="paid">Paid</option>
+                    <option value="pending">Pending</option>
+                </select>
+            </div>
+
+            <div class="staff-table-wrapper">
+                <table class="staff-table">
+                    <thead>
+                        <tr>
+                            <th>Staff ID</th>
+                            <th>Full Name</th>
+                            <th>Designation</th>
+                            <th>Phone</th>
+                            <th>Address</th>
+                            <th>Joining Date</th>
+                            <th>Salary</th>
+                            <th>Salary Status</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="staffTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+
     </div>
 
     <div id="editModal" class="modal" onclick="if(event.target===this) closeEditModal()">
@@ -526,6 +615,63 @@
         </div>
     </div>
 
+    <div id="staffEditModal" class="modal" onclick="if(event.target===this) closeStaffEditModal()">
+        <div class="modal-content staff-edit-modal-content">
+            <div class="modal-header">Edit Staff Member</div>
+            <div class="modal-body">
+                <input type="hidden" id="editStaffMongoId">
+                <label>Staff ID</label>
+                <input type="text" id="editStaffId">
+                <label>Full Name *</label>
+                <input type="text" id="editStaffName">
+                <label>Phone Number</label>
+                <input type="tel" id="editStaffPhone">
+                <label>Designation</label>
+                <input type="text" id="editStaffDesignation">
+                <label>Address</label>
+                <input type="text" id="editStaffAddress">
+                <label>Joining Date</label>
+                <input type="date" id="editStaffJoiningDate">
+                <label>Monthly Salary (&#8377;)</label>
+                <input type="number" id="editStaffSalary" min="0">
+                <label>Salary Payment Day (1-28)</label>
+                <input type="number" id="editStaffSalaryDay" min="1" max="28">
+                <label>Salary Status</label>
+                <select id="editStaffSalaryStatus">
+                    <option value="pending">Pending</option>
+                    <option value="paid">Paid</option>
+                </select>
+                <label>Employment Status</label>
+                <select id="editStaffStatus">
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                </select>
+            </div>
+            <div class="modal-actions">
+                <button class="btn-save" onclick="saveStaffEdit()">Save Changes</button>
+                <button class="btn-cancel" onclick="closeStaffEditModal()">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="salaryHistoryModal" class="modal" onclick="if(event.target===this) closeSalaryHistoryModal()">
+        <div class="modal-content staff-edit-modal-content">
+            <div class="modal-header" id="salaryHistoryModalTitle">Salary Payment History</div>
+            <div class="modal-body">
+                <input type="hidden" id="salaryHistoryStaffId">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+                    <input type="number" id="recordSalaryAmount" min="0" placeholder="Amount (&#8377;)" style="flex:1;min-width:120px;">
+                    <input type="text" id="recordSalaryNote" placeholder="Note (e.g. Dec 2026)" style="flex:2;min-width:150px;">
+                    <button type="button" class="btn-save" onclick="submitSalaryPayment()">Record Payment</button>
+                </div>
+                <div id="salaryHistoryList" style="max-height:260px;overflow-y:auto;"></div>
+            </div>
+            <div class="modal-actions">
+                <button class="btn-cancel" onclick="closeSalaryHistoryModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
     <input type="file" id="changeImageInput" accept="image/*" style="display: none;"
         onchange="handleImageChange(event)">
 
@@ -535,6 +681,7 @@
     <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
     <script src="owner-dashboard.js"></script>
     <script src="order-history.js"></script>
+    <script src="staff-management.js"></script>
 </body>
 
 </html>

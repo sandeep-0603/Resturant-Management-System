@@ -386,6 +386,7 @@ function openDashboard() {
     initializeDashboard();
     loadAnalytics();
     if (typeof setupOrderHistoryListener === 'function') setupOrderHistoryListener();
+    if (typeof setupStaffListener === 'function') setupStaffListener();
     switchTab('orders'); // start on Orders tab
 }
 
@@ -439,9 +440,22 @@ function setupOrdersListener() {
                 joinRooms();
                 fetchOwnerOrders();
             });
-            orderSocket.on('order:new', () => fetchOwnerOrders());
-            orderSocket.on('order:statusUpdate', () => fetchOwnerOrders());
-            orderSocket.on('order:paymentUpdate', () => fetchOwnerOrders());
+            orderSocket.on('order:new', () => {
+                fetchOwnerOrders();
+                setupTablesListener();
+            });
+            orderSocket.on('order:statusUpdate', () => {
+                fetchOwnerOrders();
+                setupTablesListener();
+            });
+            orderSocket.on('order:paymentUpdate', () => {
+                fetchOwnerOrders();
+                setupTablesListener();
+            });
+            orderSocket.on('table:statusUpdate', () => {
+                setupTablesListener();
+                fetchOwnerOrders();
+            });
             orderSocket.on('order:itemStatusUpdate', () => fetchOwnerOrders());
         }
     }
@@ -510,8 +524,6 @@ function updateOrderStatus(orderId, newStatus, buttonEl) {
 
 function confirmOrderItem(orderId, btn)  { updateOrderStatus(orderId, 'confirmed', btn); }
 function rejectOrderItem(orderId, btn)   { updateOrderStatus(orderId, 'cancelled', btn); }
-function prepareOrderItem(orderId, btn)  { updateOrderStatus(orderId, 'preparing', btn); }
-function readyOrderItem(orderId, btn)    { updateOrderStatus(orderId, 'ready', btn); }
 function deliverOrderItem(orderId, btn)  { updateOrderStatus(orderId, 'delivered', btn); }
 
 function markAsPaid(orderId, buttonEl) {
@@ -582,23 +594,14 @@ function renderOrders() {
 
         const actionButtons = [];
         if (status === 'pending') {
-            actionButtons.push(`<button class="btn btn-confirm" onclick="confirmOrderItem('${safeId}', this)">Accept</button>`);
+            actionButtons.push(`<button class="btn btn-confirm" onclick="confirmOrderItem('${safeId}', this)">Confirm</button>`);
             actionButtons.push(`<button class="btn btn-cancel" onclick="rejectOrderItem('${safeId}', this)">Reject</button>`);
-        } else if (status === 'confirmed') {
-            actionButtons.push(`<button class="btn btn-confirm" onclick="prepareOrderItem('${safeId}', this)">Prepare</button>`);
-            actionButtons.push(`<button class="btn btn-view" onclick="readyOrderItem('${safeId}', this)">Mark Ready</button>`);
-            actionButtons.push(`<button class="btn btn-deliver" onclick="deliverOrderItem('${safeId}', this)">Deliver</button>`);
-            actionButtons.push(`<button class="btn btn-cancel" onclick="rejectOrderItem('${safeId}', this)">Reject</button>`);
-        } else if (status === 'preparing') {
-            actionButtons.push(`<button class="btn btn-view" onclick="readyOrderItem('${safeId}', this)">Mark Ready</button>`);
-            actionButtons.push(`<button class="btn btn-deliver" onclick="deliverOrderItem('${safeId}', this)">Deliver</button>`);
-            actionButtons.push(`<button class="btn btn-cancel" onclick="rejectOrderItem('${safeId}', this)">Reject</button>`);
-        } else if (status === 'ready' || status === 'served') {
+        } else if (status === 'confirmed' || status === 'preparing' || status === 'ready' || status === 'served') {
             actionButtons.push(`<button class="btn btn-deliver" onclick="deliverOrderItem('${safeId}', this)">Deliver</button>`);
         }
 
-        if (!isPaid && status !== 'cancelled') {
-            actionButtons.push(`<button class="btn btn-pay" onclick="markAsPaid('${safeId}', this)">Mark Paid</button>`);
+        if (status === 'delivered' && !isPaid) {
+            actionButtons.push(`<button class="btn btn-pay" onclick="markAsPaid('${safeId}', this)">Paid</button>`);
         }
 
         return `
@@ -733,15 +736,10 @@ function renderTables() {
         const diffHours = (now - orderTime) / (1000 * 60 * 60);
         if (diffHours > 24) return;
 
-        if (status === 'delivered') {
-            if (orderDerivedStatus[t] !== 'occupied') orderDerivedStatus[t] = 'delivered';
-            return;
-        }
-
         orderDerivedStatus[t] = 'occupied';
     });
 
-    // Merge Firebase tables with order-derived status
+    // Merge MongoDB table status with active order-derived status
     const tableNumbers = Object.keys(tablesData).sort((a, b) => Number(a) - Number(b));
 
     if (tableNumbers.length === 0) {
@@ -750,12 +748,13 @@ function renderTables() {
     }
 
     container.innerHTML = tableNumbers.map(num => {
-        const status = orderDerivedStatus[num] || 'free';
+        const isOccupied = orderDerivedStatus[num] === 'occupied' || tablesData[num]?.status === 'occupied';
+        const status = isOccupied ? 'occupied' : 'free';
         return `
         <div class="table-card ${status}">
             <div class="table-number">Table ${num}</div>
             <span class="table-status ${status}">
-                ${status === 'free' ? 'Free' : status === 'occupied' ? 'Occupied' : 'Delivered'}
+                ${isOccupied ? 'Occupied' : 'Available'}
             </span>
             <button class="btn-delete-table" onclick="deleteTable('${num}')" title="Delete Table ${num}">&#128465;</button>
         </div>`;
@@ -802,8 +801,8 @@ function renderBilling() {
                 <div class="bill-row total"><span>Grand Total:</span><span>&#8377;${totals.total}</span></div>
             </div>
             <div class="bill-actions">
-                <button class="btn btn-pay" onclick="markAsPaid('${safeId}', this)" ${isPaid ? 'disabled' : ''}>
-                    ${isPaid ? 'Paid' : 'Mark as Paid'}
+                <button class="btn btn-pay" onclick="markAsPaid('${safeId}', this)" ${isPaid || order.status !== 'delivered' ? 'disabled' : ''}>
+                    ${isPaid ? 'Paid' : (order.status === 'delivered' ? 'Mark as Paid' : 'Deliver First')}
                 </button>
                 <button class="btn btn-view" onclick="viewBill('${safeId}')">View Bill</button>
                 <button class="btn btn-print" onclick="printBill('${safeId}')">&#129534; Print Bill</button>
@@ -1740,6 +1739,10 @@ function switchTab(tabName) {
 
     const tab = document.querySelector('.nav-tab[data-tab="' + tabName + '"]');
     if (tab) tab.classList.add('active');
+
+    if (tabName === 'staff' && typeof renderStaff === 'function') {
+        renderStaff();
+    }
 }
 
 /* ─── COUNTRY CODE / PHONE UI ───────────────────────── */

@@ -267,3 +267,63 @@ describe('Table Management — PATCH & QR regeneration', () => {
     expect(res.body.table.status).toBe('inactive');
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// STAFF MANAGEMENT (HR & SALARY RECORDS ONLY)
+// ═══════════════════════════════════════════════════════════════════════════════
+describe('Staff Management (Owner HR Records) — /api/staff', () => {
+  let staffMongoId;
+
+  test('401 — unauthenticated request is rejected', async () => {
+    const res = await request(app).get('/api/staff');
+    expect(res.statusCode).toBe(401);
+  });
+
+  test('201 — owner creates a staff HR record without password/login', async () => {
+    const res = await request(app)
+      .post('/api/staff')
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({
+        staffId: 'STF-001',
+        name: 'Rahul Sharma',
+        phone: '9876543210',
+        address: '12 MG Road, Pune',
+        designation: 'Head Chef',
+        salary: 25000,
+        salaryDay: 5,
+        salaryStatus: 'pending',
+      });
+    expect(res.statusCode).toBe(201);
+    expect(res.body.staff.name).toBe('Rahul Sharma');
+    expect(res.body.staff.designation).toBe('Head Chef');
+    expect(res.body.staff.passwordHash).toBeUndefined();
+    staffMongoId = res.body.staff._id;
+  });
+
+  test('200 — owner records salary payment and updates salaryHistory', async () => {
+    const res = await request(app)
+      .post(`/api/staff/${staffMongoId}/salary`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ amount: 25000, note: 'Dec 2026 Salary' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.staff.salaryStatus).toBe('paid');
+    expect(res.body.staff.salaryHistory).toHaveLength(1);
+    expect(res.body.staff.salaryHistory[0].amount).toBe(25000);
+  });
+
+  test('404 — owner B cannot access or update owner A staff record', async () => {
+    const res = await request(app)
+      .patch(`/api/staff/${staffMongoId}`)
+      .set('Authorization', `Bearer ${ownerBToken}`)
+      .send({ salary: 100 });
+    expect(res.statusCode).toBe(404);
+  });
+
+  test('200 — owner deletes staff record', async () => {
+    const res = await request(app)
+      .delete(`/api/staff/${staffMongoId}`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.deleted).toBe(true);
+  });
+});

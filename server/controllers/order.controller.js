@@ -8,6 +8,37 @@ function getSocket(io) {
   return io || global.__smartRestaurantIO;
 }
 
+/**
+ * Synchronize table status in MongoDB from active/unpaid orders and emit
+ * a real-time table:statusUpdate event to the restaurant room.
+ */
+async function syncTableStatus(restaurantId, tableNumber, io) {
+  if (!tableNumber) return null;
+  const activeOrder = await Order.findOne({
+    restaurant: restaurantId,
+    tableNumber: Number(tableNumber),
+    status: { $nin: ['cancelled', 'paid'] },
+    paymentStatus: { $ne: 'paid' },
+  }).sort({ createdAt: -1 }).lean();
+
+  const nextStatus = activeOrder ? 'occupied' : 'available';
+  const updatedTable = await Table.findOneAndUpdate(
+    { restaurant: restaurantId, tableNumber: Number(tableNumber) },
+    { $set: { status: nextStatus, currentOrder: activeOrder ? activeOrder._id : null } },
+    { new: true }
+  );
+
+  if (io && updatedTable) {
+    io.to(`restaurant:${restaurantId}`).emit('table:statusUpdate', {
+      tableId: updatedTable._id,
+      tableNumber: updatedTable.tableNumber,
+      status: updatedTable.status,
+      currentOrder: updatedTable.currentOrder,
+    });
+  }
+  return updatedTable;
+}
+
 async function createOrder(req, res, next) {
   let reservedTableId = null;
   let reservedRestaurantId = null;
@@ -64,15 +95,7 @@ async function createOrder(req, res, next) {
     }
 
     const tax = Math.round(subtotal * 0.05);
-    const reservedTable = await Table.findOneAndUpdate(
-      { _id: table._id, restaurant: restaurantId, status: { $ne: 'occupied' } },
-      { $set: { status: 'occupied', currentOrder: null } },
-      { new: true }
-    );
-    if (!reservedTable) {
-      return res.status(409).json({ error: 'Table is already occupied.' });
-    }
-    reservedTableId = reservedTable._id;
+    reservedTableId = table._id;
     reservedRestaurantId = restaurantId;
 
     const order = await Order.create({
@@ -89,23 +112,29 @@ async function createOrder(req, res, next) {
       notes: String(note || '').trim(),
     });
 
-    await Table.findOneAndUpdate(
+    const updatedTable = await Table.findOneAndUpdate(
       { _id: table._id, restaurant: restaurantId },
-      { $set: { currentOrder: order._id } }
+      { $set: { status: 'occupied', currentOrder: order._id } },
+      { new: true }
     );
 
     const io = getSocket();
     if (io) {
       io.to(`restaurant:${restaurantId}`).emit('order:new', order);
       io.to(`restaurant:${restaurantId}:owner`).emit('order:new', order);
+      if (updatedTable) {
+        io.to(`restaurant:${restaurantId}`).emit('table:statusUpdate', {
+          tableId: updatedTable._id,
+          tableNumber: updatedTable.tableNumber,
+          status: updatedTable.status,
+          currentOrder: updatedTable.currentOrder,
+        });
+      }
     }
     return res.status(201).json({ order });
   } catch (err) {
-    if (reservedTableId) {
-      await Table.findOneAndUpdate(
-        { _id: reservedTableId, restaurant: reservedRestaurantId },
-        { $set: { status: 'available', currentOrder: null } }
-      ).catch(() => {});
+    if (reservedTableId && reservedRestaurantId) {
+      await syncTableStatus(reservedRestaurantId, req.body?.tableNumber, null).catch(() => {});
     }
     next(err);
   }
@@ -200,17 +229,15 @@ async function updateOwnerOrderStatus(req, res, next) {
     order.status = status;
     await order.save();
 
+    const io = getSocket();
     if (status === 'cancelled' && order.tableNumber) {
-      await Table.findOneAndUpdate(
-        { restaurant: restaurantId, tableNumber: order.tableNumber },
-        { $set: { status: 'available', currentOrder: null } }
-      );
+      await syncTableStatus(restaurantId, order.tableNumber, io);
     }
 
-    const io = getSocket();
     if (io) {
       const payload = {
         orderId: order._id,
+        tableNumber: order.tableNumber,
         status,
         paymentStatus: order.paymentStatus,
         updatedBy: req.user.role,
@@ -241,6 +268,9 @@ async function updateOwnerOrderPayment(req, res, next) {
     if (paymentStatus === 'paid' && order.paymentStatus === 'paid') {
       return res.status(409).json({ error: 'Order is already marked as paid.' });
     }
+    if (paymentStatus === 'paid' && order.status !== 'delivered') {
+      return res.status(409).json({ error: 'Order must be delivered before marking as paid.' });
+    }
 
     const paymentMethod = req.body.paymentMethod
       ? String(req.body.paymentMethod).trim().toLowerCase()
@@ -253,17 +283,15 @@ async function updateOwnerOrderPayment(req, res, next) {
     if (paymentMethod) order.paymentMethod = paymentMethod;
     await order.save();
 
+    const io = getSocket();
     if (paymentStatus === 'paid' && order.tableNumber) {
-      await Table.findOneAndUpdate(
-        { restaurant: restaurantId, tableNumber: order.tableNumber },
-        { $set: { status: 'available', currentOrder: null } }
-      );
+      await syncTableStatus(restaurantId, order.tableNumber, io);
     }
 
-    const io = getSocket();
     if (io) {
       const payload = {
         orderId: order._id,
+        tableNumber: order.tableNumber,
         status: order.status,
         paymentStatus: order.paymentStatus,
         paymentMethod: order.paymentMethod,

@@ -149,6 +149,7 @@ app.use('/api/restaurants', require('./routes/restaurant.routes'));
 app.use('/api/orders',      require('./routes/order.routes'));
 app.use('/api/reviews',     require('./routes/review.routes'));
 app.use('/api/analytics',   require('./routes/analytics.routes'));
+app.use('/api/staff',       require('./routes/staff.routes'));
 
 // ── 404 Handler ───────────────────────────────────────────────
 app.use((req, res) => {
