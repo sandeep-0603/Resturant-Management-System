@@ -51,26 +51,4 @@ function requireOwner(req, res, next) {
   next();
 }
 
-/**
- * Allows any authenticated user (owner or any staff role).
- * Restaurant data isolation MUST be enforced in the controller
- * by comparing req.user.restaurantId against the resource's restaurant field.
- */
-function requireStaff(req, res, next) {
-  if (!req.user) {
-    return res.status(401).json({ error: 'Authentication required.' });
-  }
-  if (req.user.role === 'owner') {
-    return next();
-  }
-  const staffRoles = ['chef', 'cook', 'waiter', 'cashier', 'bartender', 'host', 'delivery', 'cleaner'];
-  if (!staffRoles.includes(req.user.role)) {
-    return res.status(403).json({ error: 'Staff role required.' });
-  }
-  if (!req.user.restaurantId || !req.user.department) {
-    return res.status(401).json({ error: 'Invalid staff authentication claims.' });
-  }
-  next();
-}
-
-module.exports = { protect, requireOwner, requireStaff };
+module.exports = { protect, requireOwner };

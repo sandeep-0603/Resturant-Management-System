@@ -6,6 +6,7 @@
  * owner can never read or mutate another restaurant's staff records.
  */
 
+const crypto = require('crypto');
 const User = require('../models/User');
 const { hashPassword } = require('../utils/auth');
 
@@ -28,10 +29,10 @@ async function createStaff(req, res, next) {
     const restaurantId = req.user.restaurantId || req.user.id;
     const { name, phone, email, password, role, department, staffId, age, joiningDate, salary, salaryDay } = req.body;
 
-    if (!name || !phone || !password) {
-      return res.status(400).json({ error: 'name, phone and password are required.' });
+    if (!name || !phone) {
+      return res.status(400).json({ error: 'name and phone are required.' });
     }
-    if (!PASSWORD_RE.test(password)) {
+    if (password && !PASSWORD_RE.test(password)) {
       return res.status(400).json({ error: 'Password must be 8+ chars with upper, lower and digit.' });
     }
 
@@ -46,7 +47,8 @@ async function createStaff(req, res, next) {
       }
     }
 
-    const passwordHash = await hashPassword(password);
+    const rawSecret = password || crypto.randomBytes(16).toString('hex');
+    const passwordHash = await hashPassword(rawSecret);
     const staff = await User.create({
       restaurant: restaurantId,
       name, phone, email, role, department,

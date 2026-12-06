@@ -130,14 +130,6 @@ beforeAll(async () => {
   restaurantAId = rA.body.restaurant.id;
   restaurantBId = rB.body.restaurant.id;
 
-  await request(app).post('/api/staff').set('Authorization', `Bearer ${ownerAToken}`).send({
-    name: 'Socket Chef', phone: '9800000011', password: 'Staff@1234', role: 'chef', department: 'indian',
-  });
-  const sLogin = await request(app).post('/api/auth/staff/login').send({
-    phone: '9800000011', password: 'Staff@1234',
-  });
-  staffAToken = sLogin.body.token;
-
   const menuRes = await request(app).post('/api/menu').set('Authorization', `Bearer ${ownerAToken}`).send({
     name: 'Socket Paneer', price: 220, category: 'Main Course', type: 'veg',
   });
@@ -158,15 +150,13 @@ describe('Socket.IO Authentication, Rooms & Real-Time Events', () => {
     await expect(connectSocketClient('invalid.jwt.token')).rejects.toThrow();
   });
 
-  test('owner, staff, and customer receive real-time order lifecycle events and unauthorized tenant does not', async () => {
+  test('owner and customer receive real-time order lifecycle and payment events while unauthorized tenant does not', async () => {
     const ownerClient = await connectSocketClient(ownerAToken);
-    const staffClient = await connectSocketClient(staffAToken);
     const otherOwnerClient = await connectSocketClient(ownerBToken);
     const customerClient = await connectSocketClient(null);
 
     ownerClient.emit('join:restaurant', { restaurantId: restaurantAId });
     ownerClient.emit('join:owner', { restaurantId: restaurantAId });
-    staffClient.emit('join:restaurant', { restaurantId: restaurantAId });
     // Attempt unauthorized cross-restaurant join by Owner B
     otherOwnerClient.emit('join:restaurant', { restaurantId: restaurantAId });
     otherOwnerClient.emit('join:owner', { restaurantId: restaurantAId });
@@ -174,7 +164,7 @@ describe('Socket.IO Authentication, Rooms & Real-Time Events', () => {
     // Small delay to ensure room joins are processed
     await new Promise((r) => setTimeout(r, 100));
 
-    // Customer places an order -> owner & staff receive order:new
+    // Customer places an order -> owner receives order:new
     const orderRes = await request(app)
       .post(`/api/restaurants/${restaurantAId}/orders`)
       .send({
@@ -183,27 +173,13 @@ describe('Socket.IO Authentication, Rooms & Real-Time Events', () => {
       });
     expect(orderRes.statusCode).toBe(201);
     orderId = orderRes.body.order._id;
-    orderItemId = orderRes.body.order.items[0]._id;
 
     const ownerNew = await ownerClient.waitForEvent('order:new');
-    const staffNew = await staffClient.waitForEvent('order:new');
     expect(ownerNew._id).toBe(orderId);
-    expect(staffNew._id).toBe(orderId);
 
     // Customer subscribes to their order room
     customerClient.emit('join:order', { orderId, restaurantId: restaurantAId });
     await new Promise((r) => setTimeout(r, 100));
-
-    // Staff accepts item -> customer receives order:itemStatusUpdate
-    const itemUpdatePromise = customerClient.waitForEvent('order:itemStatusUpdate');
-    await request(app)
-      .patch(`/api/staff/orders/${orderId}/items/${orderItemId}/status`)
-      .set('Authorization', `Bearer ${staffAToken}`)
-      .send({ status: 'accepted' });
-
-    const itemEvt = await itemUpdatePromise;
-    expect(itemEvt.orderId).toBe(orderId);
-    expect(itemEvt.status).toBe('accepted');
 
     // Owner confirms order -> customer receives order:statusUpdate
     const statusUpdatePromise = customerClient.waitForEvent('order:statusUpdate');
@@ -216,11 +192,21 @@ describe('Socket.IO Authentication, Rooms & Real-Time Events', () => {
     expect(statusEvt.orderId).toBe(orderId);
     expect(statusEvt.status).toBe('confirmed');
 
+    // Owner marks payment Paid -> customer receives order:paymentUpdate
+    const payUpdatePromise = customerClient.waitForEvent('order:paymentUpdate');
+    await request(app)
+      .patch(`/api/orders/${orderId}/payment`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ paymentStatus: 'paid' });
+
+    const payEvt = await payUpdatePromise;
+    expect(payEvt.orderId).toBe(orderId);
+    expect(payEvt.paymentStatus).toBe('paid');
+
     // Owner B should NOT have received any Restaurant A events
     expect(otherOwnerClient.events.length).toBe(0);
 
     ownerClient.ws.close();
-    staffClient.ws.close();
     otherOwnerClient.ws.close();
     customerClient.ws.close();
   });

@@ -586,6 +586,11 @@ function startOrderTracking() {
                     handleOrderStatusChange(payload.status);
                 }
             });
+            customerOrderSocket.on('order:paymentUpdate', (payload) => {
+                if (payload && String(payload.orderId) === String(currentOrderId) && payload.paymentStatus === 'paid') {
+                    showToast("Your payment has been marked as paid. Thank you!", "notification");
+                }
+            });
             customerOrderSocket.on('order:itemStatusUpdate', handleItemStatusChange);
         }
     }
@@ -598,7 +603,10 @@ function startOrderTracking() {
     }, 8000);
 }
 
+let isPlacingOrder = false;
+
 function confirmOrder() {
+    if (isPlacingOrder) return;
     const tableInput = document.getElementById("tableNumber");
     const noteInput = document.getElementById("specialInstructions");
     const confirmButton = document.getElementById("confirmOrderBtn");
@@ -640,6 +648,7 @@ function confirmOrder() {
         return;
     }
 
+    isPlacingOrder = true;
     if (confirmButton) {
         confirmButton.disabled = true;
         confirmButton.textContent = "Placing Order...";
@@ -656,6 +665,7 @@ function confirmOrder() {
             })),
         },
     }).then((data) => {
+        isPlacingOrder = false;
         currentOrderId = data.order._id;
         appStorage.set("lastOrder", JSON.stringify({
             tableNumber: String(tableNumber),
@@ -678,6 +688,7 @@ function confirmOrder() {
         startOrderTracking();
         showToast("Order placed successfully.");
     }).catch((error) => {
+        isPlacingOrder = false;
         if (confirmButton) {
             confirmButton.disabled = false;
             confirmButton.textContent = "Place Order";

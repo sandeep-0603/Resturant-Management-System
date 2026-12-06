@@ -173,7 +173,6 @@ window.addStaff = async function (event) {
         salary:       document.getElementById('staffSalary').value,
         salary_day:   document.getElementById('staffSalaryDay').value || '1'
     };
-    const password = document.getElementById('staffPassword')?.value || '';
     const department = document.getElementById('staffDepartment')?.value || 'general';
 
     const errors = validateStaffForm(formData);
@@ -191,10 +190,6 @@ window.addStaff = async function (event) {
     }
 
     try {
-        if (!password) {
-            showStaffError('Login password is required');
-            return;
-        }
         const role = formData.work_type === 'server' ? 'waiter' : formData.work_type;
         await window.ApiClient.request('/api/staff', {
             method: 'POST',
@@ -202,7 +197,6 @@ window.addStaff = async function (event) {
                 staffId: formData.staff_id,
                 name: formData.name,
                 phone: formData.phone,
-                password,
                 role,
                 department,
                 age: Number(formData.age),
@@ -218,7 +212,7 @@ window.addStaff = async function (event) {
             const idField = document.getElementById('staffId');
             if (idField) idField.value = generateNextStaffId();
         }, 500);
-        showStaffSuccess('Staff member and login account created successfully!');
+        showStaffSuccess('Staff member added successfully!');
     } catch (err) {
         console.error('[Staff] Add error:', err);
         showStaffError(err?.message || 'Failed to add staff. Please try again.');

@@ -170,65 +170,6 @@ describe('Staff CRUD — DELETE /api/staff/:id (soft)', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// STAFF LOGIN
-// ═══════════════════════════════════════════════════════════════════════════════
-describe('Staff login — POST /api/auth/staff/login', () => {
-  const STAFF = { name: 'Waiter Joe', phone: '7000000001', password: 'Staff@1234', role: 'waiter', department: 'beverages' };
-  let staffToken;
-
-  beforeAll(async () => {
-    // Create a fresh active staff member for login tests
-    const createRes = await request(app)
-      .post('/api/staff')
-      .set('Authorization', `Bearer ${ownerAToken}`)
-      .send(STAFF);
-    expect(createRes.statusCode).toBe(201);
-  });
-
-  test('200 — valid credentials return JWT with restaurantId + role', async () => {
-    const res = await request(app)
-      .post('/api/auth/staff/login')
-      .send({ phone: STAFF.phone, password: STAFF.password });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.body).toHaveProperty('token');
-    expect(res.body.user.role).toBe('waiter');
-    expect(res.body.user.department).toBe('beverages');
-    expect(res.body.user).toHaveProperty('restaurantId');
-    staffToken = res.body.token;
-
-    // Verify token payload contains restaurantId
-    const [, b64] = res.body.token.split('.');
-    const payload  = JSON.parse(Buffer.from(b64, 'base64url').toString());
-    expect(payload).toHaveProperty('restaurantId');
-    expect(payload.role).toBe('waiter');
-  });
-
-  test('401 — wrong password returns generic error', async () => {
-    const res = await request(app)
-      .post('/api/auth/staff/login')
-      .send({ phone: STAFF.phone, password: 'Wrong@9999' });
-    expect(res.statusCode).toBe(401);
-  });
-
-  test('401 — inactive staff cannot log in', async () => {
-    // Deactivate the original staff member created in Staff CRUD tests
-    // (they were deactivated above). Log in with their phone:
-    const res = await request(app)
-      .post('/api/auth/staff/login')
-      .send({ phone: '8000000001', password: 'Chef@1234' });
-    expect(res.statusCode).toBe(401);
-  });
-
-  test('400 — missing phone returns 400', async () => {
-    const res = await request(app)
-      .post('/api/auth/staff/login')
-      .send({ password: 'Staff@1234' });
-    expect(res.statusCode).toBe(400);
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════════
 // MENU CRUD
 // ═══════════════════════════════════════════════════════════════════════════════
 describe('Menu CRUD — POST /api/menu', () => {

@@ -226,6 +226,15 @@
         </div>
 
         <div id="orders-section" class="section active">
+            <div class="staff-filter-bar" id="ordersFilterBar" style="margin-bottom:16px;">
+                <button type="button" class="nav-tab active" data-order-filter="all" onclick="setOrderFilter('all', this)">All</button>
+                <button type="button" class="nav-tab" data-order-filter="pending" onclick="setOrderFilter('pending', this)">Pending</button>
+                <button type="button" class="nav-tab" data-order-filter="confirmed" onclick="setOrderFilter('confirmed', this)">Confirmed</button>
+                <button type="button" class="nav-tab" data-order-filter="preparing" onclick="setOrderFilter('preparing', this)">Preparing</button>
+                <button type="button" class="nav-tab" data-order-filter="ready" onclick="setOrderFilter('ready', this)">Ready</button>
+                <button type="button" class="nav-tab" data-order-filter="delivered" onclick="setOrderFilter('delivered', this)">Delivered</button>
+                <button type="button" class="nav-tab" data-order-filter="unpaid" onclick="setOrderFilter('unpaid', this)">Unpaid</button>
+            </div>
             <div class="orders-grid" id="orders-container"></div>
         </div>
 
@@ -249,15 +258,15 @@
                 <h2>Add New Menu Item</h2>
                 <div class="form-grid">
                     <div class="form-group">
-                        <label for="newItemName">Item Name *</label>
+                        <label for="itemName">Item Name *</label>
                         <input type="text" id="itemName" placeholder="e.g., Butter Chicken" required>
                     </div>
                     <div class="form-group">
-                        <label for="newItemPrice">Price (&#8377;) *</label>
+                        <label for="itemPrice">Price (&#8377;) *</label>
                         <input type="number" id="itemPrice" placeholder="0" min="0" required>
                     </div>
                     <div class="form-group">
-                        <label for="newItemCategory">Category *</label>
+                        <label for="itemCategory">Category *</label>
                         <select id="itemCategory" required>
                             <option value="">Select Category</option>
                             <option value="Starters">&#11088; Starters</option>
@@ -284,7 +293,7 @@
                     </div>
                 </div>
                 <div class="form-group" style="margin-top: 15px;">
-                    <label for="newItemImage">Dish Image</label>
+                    <label for="itemImage">Dish Image</label>
                     <input type="file" id="itemImage" accept="image/*" onchange="previewImage(event)">
                     <img id="imagePreview" class="image-preview" alt="Preview">
                 </div>
@@ -481,10 +490,6 @@
                             inputmode="numeric" required>
                     </div>
                     <div class="staff-form-group">
-                        <label for="staffPassword">Login Password *</label>
-                        <input type="password" id="staffPassword" minlength="8" placeholder="Minimum 8 characters" required>
-                    </div>
-                    <div class="staff-form-group">
                         <label for="staffWorkType">Work Type *</label>
                         <select id="staffWorkType" required>
                             <option value="">Select Work Type</option>
@@ -648,7 +653,7 @@
         </div>
     </div>
 
-    <div id="editModal" class="modal">
+    <div id="editModal" class="modal" onclick="if(event.target===this) closeEditModal()">
         <div class="modal-content">
             <div class="modal-header">Edit Menu Item</div>
             <div class="modal-body">

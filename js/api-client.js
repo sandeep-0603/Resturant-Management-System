@@ -13,7 +13,6 @@
         try {
             return sessionStorage.getItem('authToken')
                 || sessionStorage.getItem('ownerToken')
-                || sessionStorage.getItem('staffToken')
                 || '';
         } catch (_) {
             return '';

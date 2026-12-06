@@ -41,13 +41,11 @@ beforeAll(async () => {
   restaurantAId = rA.body.restaurant.id;
   restaurantBId = rB.body.restaurant.id;
 
-  await request(app).post('/api/staff').set('Authorization', `Bearer ${ownerAToken}`).send({
-    name: 'Sec Chef', phone: '9700000011', password: 'Staff@1234', role: 'chef', department: 'indian',
-  });
-  const sLogin = await request(app).post('/api/auth/staff/login').send({
-    phone: '9700000011', password: 'Staff@1234',
-  });
-  staffAToken = sLogin.body.token;
+  staffAToken = jwt.sign(
+    { id: new mongoose.Types.ObjectId(), role: 'chef', restaurantId: restaurantAId },
+    process.env.JWT_SECRET,
+    { expiresIn: '1h' }
+  );
 
   const menuRes = await request(app).post('/api/menu').set('Authorization', `Bearer ${ownerAToken}`).send({
     name: 'Sec Curry', price: 250, category: 'Main Course', type: 'veg',
@@ -114,10 +112,12 @@ describe('JWT & Authentication Hardening', () => {
 });
 
 describe('Role & Privilege Escalation Prevention', () => {
-  test('403 — staff cannot access owner-only routes (orders, analytics, reviews, settings, staff CRUD)', async () => {
+  test('403 — non-owner token cannot access owner-only routes (orders, payment, analytics, reviews, settings, staff CRUD)', async () => {
     const ownerOnlyRoutes = [
       ['get', '/api/orders'],
       ['get', '/api/orders/history'],
+      ['patch', `/api/orders/${orderAId}/status`],
+      ['patch', `/api/orders/${orderAId}/payment`],
       ['get', '/api/analytics'],
       ['get', '/api/analytics/export'],
       ['get', '/api/reviews'],
@@ -132,19 +132,6 @@ describe('Role & Privilege Escalation Prevention', () => {
       const res = await request(app)[method](path).set('Authorization', `Bearer ${staffAToken}`).send({});
       expect(res.statusCode).toBe(403);
     }
-  });
-
-  test('403 — chef cannot mark an item as served (waiter/host/delivery only)', async () => {
-    await request(app)
-      .patch(`/api/staff/orders/${orderAId}/items/${orderAItemId}/status`)
-      .set('Authorization', `Bearer ${staffAToken}`)
-      .send({ status: 'accepted' });
-
-    const res = await request(app)
-      .patch(`/api/staff/orders/${orderAId}/items/${orderAItemId}/status`)
-      .set('Authorization', `Bearer ${staffAToken}`)
-      .send({ status: 'served' });
-    expect(res.statusCode).toBe(403);
   });
 });
 

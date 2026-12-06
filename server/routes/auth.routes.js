@@ -10,7 +10,4 @@ router.post('/register', authController.register);
 router.post('/login',    authController.login);
 router.get('/me',        protect, authController.me);
 
-// Staff login (separate endpoint – issues token with restaurantId + role)
-router.post('/staff/login', authController.staffLogin);
-
 module.exports = router;

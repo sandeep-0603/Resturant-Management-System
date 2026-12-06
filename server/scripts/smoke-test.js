@@ -87,37 +87,22 @@ async function runSmoke(baseUrl) {
   assert.strictEqual(track.status, 200);
   console.log('[Smoke] 4/9 Order placement & tracking passed');
 
-  // 5. Staff creation, login, and item status
+  // 5. Owner Staff Directory creation (no separate staff login)
   const staffCreate = await request(baseUrl, '/api/staff', {
     method: 'POST',
     token: ownerToken,
     body: {
       name: 'Smoke Chef',
       phone: staffPhone,
-      password: 'SmokeStaff@123',
       role: 'chef',
       department: dept,
     },
   });
   assert.strictEqual(staffCreate.status, 201, `Staff create failed: ${JSON.stringify(staffCreate.data)}`);
+  console.log('[Smoke] 5/9 Owner staff directory passed');
 
-  const staffLogin = await request(baseUrl, '/api/auth/staff/login', {
-    method: 'POST',
-    body: { phone: staffPhone, password: 'SmokeStaff@123' },
-  });
-  assert.strictEqual(staffLogin.status, 200);
-  const staffToken = staffLogin.data.token;
-
-  const itemAccept = await request(baseUrl, `/api/staff/orders/${orderId}/items/${orderItemId}/status`, {
-    method: 'PATCH',
-    token: staffToken,
-    body: { status: 'accepted' },
-  });
-  assert.strictEqual(itemAccept.status, 200);
-  console.log('[Smoke] 5/9 Staff workflow passed');
-
-  // 6. Owner billing / paid transition
-  for (const status of ['confirmed', 'preparing', 'ready', 'served', 'paid']) {
+  // 6. Owner order workflow (confirmed -> preparing -> ready -> delivered) & payment (paid)
+  for (const status of ['confirmed', 'preparing', 'ready', 'delivered']) {
     const res = await request(baseUrl, `/api/orders/${orderId}/status`, {
       method: 'PATCH',
       token: ownerToken,
@@ -125,7 +110,14 @@ async function runSmoke(baseUrl) {
     });
     assert.strictEqual(res.status, 200, `Status transition to ${status} failed`);
   }
-  console.log('[Smoke] 6/9 Billing & paid transition passed');
+  const payRes = await request(baseUrl, `/api/orders/${orderId}/payment`, {
+    method: 'PATCH',
+    token: ownerToken,
+    body: { paymentStatus: 'paid', paymentMethod: 'cash' },
+  });
+  assert.strictEqual(payRes.status, 200, 'Payment update failed');
+  assert.strictEqual(payRes.data.order.paymentStatus, 'paid');
+  console.log('[Smoke] 6/9 Order workflow & payment passed');
 
   // 7. Customer review & owner review list
   const review = await request(baseUrl, `/api/restaurants/${restaurantId}/reviews`, {

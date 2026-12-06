@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const MenuItem = require('../models/MenuItem');
 const Table = require('../models/Table');
-const { departmentForCategory, canTransition, canTransitionItem } = require('../services/order.service');
+const { departmentForCategory, canTransition, isValidPaymentStatus } = require('../services/order.service');
 
 function getSocket(io) {
   return io || global.__smartRestaurantIO;
@@ -188,27 +188,33 @@ async function updateOwnerOrderStatus(req, res, next) {
     const restaurantId = req.user.restaurantId || req.user.id;
     const order = await Order.findOne({ _id: req.params.orderId, restaurant: restaurantId });
     if (!order) return res.status(404).json({ error: 'Order not found.' });
-    const status = req.body.status;
+
+    const status = String(req.body.status || '').trim().toLowerCase();
+    if (!status) {
+      return res.status(400).json({ error: 'Status is required.' });
+    }
     if (!canTransition(order.status, status)) {
       return res.status(409).json({
         error: `Invalid status transition from ${order.status} to ${status}.`,
       });
     }
+
     order.status = status;
-    if (status === 'paid') order.paymentStatus = 'paid';
     await order.save();
 
-    if (status === 'paid') {
+    if (status === 'cancelled' && order.tableNumber) {
       await Table.findOneAndUpdate(
         { restaurant: restaurantId, tableNumber: order.tableNumber },
         { $set: { status: 'available', currentOrder: null } }
       );
     }
+
     const io = getSocket();
     if (io) {
       const payload = {
         orderId: order._id,
         status,
+        paymentStatus: order.paymentStatus,
         updatedBy: req.user.role,
       };
       io.to(`restaurant:${restaurantId}`).emit('order:statusUpdate', payload);
@@ -220,75 +226,55 @@ async function updateOwnerOrderStatus(req, res, next) {
   }
 }
 
-async function updateStaffItemStatus(req, res, next) {
+async function updateOwnerOrderPayment(req, res, next) {
   try {
-    const restaurantId = req.user.restaurantId;
+    const restaurantId = req.user.restaurantId || req.user.id;
     const order = await Order.findOne({ _id: req.params.orderId, restaurant: restaurantId });
     if (!order) return res.status(404).json({ error: 'Order not found.' });
-    const item = order.items.id(req.params.itemId);
-    if (!item) return res.status(404).json({ error: 'Order item not found.' });
-    if (req.user.role !== 'owner' && item.department !== req.user.department) {
-      return res.status(403).json({ error: 'This item is outside your department.' });
+
+    if (order.status === 'cancelled') {
+      return res.status(409).json({ error: 'Cannot update payment for a cancelled order.' });
     }
-    const status = req.body.status;
-    const roleAllowedStatuses = {
-      chef: ['accepted', 'preparing', 'ready'],
-      cook: ['accepted', 'preparing', 'ready'],
-      bartender: ['accepted', 'preparing', 'ready'],
-      waiter: ['served'],
-      host: ['served'],
-      delivery: ['served'],
-    };
-    if (req.user.role !== 'owner' && !roleAllowedStatuses[req.user.role]?.includes(status)) {
-      return res.status(403).json({ error: 'Your role cannot perform this item status.' });
+
+    const paymentStatus = String(req.body.paymentStatus || '').trim().toLowerCase();
+    if (!isValidPaymentStatus(paymentStatus)) {
+      return res.status(400).json({ error: 'Invalid paymentStatus. Must be unpaid, paid, or refunded.' });
     }
-    if (!canTransitionItem(item.status, status)) {
-      return res.status(409).json({
-        error: `Invalid item status transition from ${item.status} to ${status}.`,
-      });
+    if (paymentStatus === 'paid' && order.paymentStatus === 'paid') {
+      return res.status(409).json({ error: 'Order is already marked as paid.' });
     }
-    item.status = status;
-    if (status === 'accepted') item.acceptedAt = new Date();
-    if (status === 'preparing') item.preparingAt = new Date();
-    if (status === 'ready') item.readyAt = new Date();
-    if (status === 'served') item.servedAt = new Date();
-    if (status === 'accepted' || status === 'preparing') item.assignedTo = req.user.id;
+
+    const paymentMethod = req.body.paymentMethod
+      ? String(req.body.paymentMethod).trim().toLowerCase()
+      : undefined;
+    if (paymentMethod && !['cash', 'card', 'upi', 'other'].includes(paymentMethod)) {
+      return res.status(400).json({ error: 'Invalid paymentMethod.' });
+    }
+
+    order.paymentStatus = paymentStatus;
+    if (paymentMethod) order.paymentMethod = paymentMethod;
     await order.save();
+
+    if (paymentStatus === 'paid' && order.tableNumber) {
+      await Table.findOneAndUpdate(
+        { restaurant: restaurantId, tableNumber: order.tableNumber },
+        { $set: { status: 'available', currentOrder: null } }
+      );
+    }
 
     const io = getSocket();
     if (io) {
       const payload = {
         orderId: order._id,
-        itemId: item._id,
-        itemName: item.name,
-        status,
-        department: item.department,
+        status: order.status,
+        paymentStatus: order.paymentStatus,
+        paymentMethod: order.paymentMethod,
+        updatedBy: req.user.role,
       };
-      io.to(`restaurant:${restaurantId}`).emit('order:itemStatusUpdate', payload);
-      io.to(`order:${order._id}`).emit('order:itemStatusUpdate', payload);
+      io.to(`restaurant:${restaurantId}`).emit('order:paymentUpdate', payload);
+      io.to(`order:${order._id}`).emit('order:paymentUpdate', payload);
     }
     return res.json({ order });
-  } catch (err) {
-    next(err);
-  }
-}
-
-async function listStaffOrders(req, res, next) {
-  try {
-    const restaurantId = req.user.restaurantId;
-    const department = req.user.department;
-    if (!restaurantId || !department) {
-      return res.status(401).json({ error: 'Invalid staff authentication claims.' });
-    }
-    const orders = await Order.find({
-      restaurant: restaurantId,
-      'items.department': department,
-    }).sort({ createdAt: -1 }).lean();
-    const departmentOrders = orders.map((order) => ({
-      ...order,
-      items: order.items.filter((item) => item.department === department),
-    })).filter((order) => order.items.length > 0);
-    return res.json({ orders: departmentOrders, department });
   } catch (err) {
     next(err);
   }
@@ -300,6 +286,5 @@ module.exports = {
   listOwnerOrders,
   getOwnerOrder,
   updateOwnerOrderStatus,
-  updateStaffItemStatus,
-  listStaffOrders,
+  updateOwnerOrderPayment,
 };

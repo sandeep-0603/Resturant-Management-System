@@ -2,16 +2,7 @@
 const express = require('express');
 const router  = express.Router();
 const ctrl    = require('../controllers/staff.controller');
-const { protect, requireOwner, requireStaff } = require('../middleware/auth.middleware');
-const orderCtrl = require('../controllers/order.controller');
-
-router.get('/orders', protect, requireStaff, orderCtrl.listStaffOrders);
-
-router.patch('/orders/:orderId/items/:itemId/status',
-  protect,
-  requireStaff,
-  orderCtrl.updateStaffItemStatus
-);
+const { protect, requireOwner } = require('../middleware/auth.middleware');
 
 // All routes require an authenticated owner
 router.use(protect, requireOwner);

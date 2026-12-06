@@ -103,28 +103,38 @@ test('owner list and status updates are restaurant-scoped', async () => {
   expect(confirmRes.statusCode).toBe(200);
   expect(confirmRes.body.order.status).toBe('confirmed');
 
+  // Direct owner transition confirmed -> delivered must succeed (fixes "Invalid status" bug)
+  const deliverRes = await request(app)
+    .patch(`/api/orders/${order._id}/status`)
+    .set('Authorization', `Bearer ${ownerToken}`)
+    .send({ status: 'delivered' });
+  expect(deliverRes.statusCode).toBe(200);
+  expect(deliverRes.body.order.status).toBe('delivered');
+
+  // Backward transition delivered -> pending must be rejected
   const invalidRes = await request(app)
     .patch(`/api/orders/${order._id}/status`)
     .set('Authorization', `Bearer ${ownerToken}`)
-    .send({ status: 'paid' });
+    .send({ status: 'pending' });
   expect(invalidRes.statusCode).toBe(409);
 });
 
-test('individual order items support validated department-status transitions', async () => {
+test('owner payment endpoint updates paymentStatus separately from delivery status and blocks duplicate paid', async () => {
   const order = await Order.findOne({ restaurant: restaurantId });
-  const itemId = order.items[0]._id;
 
-  const res = await request(app)
-    .patch(`/api/orders/${order._id}/items/${itemId}/status`)
+  const payRes = await request(app)
+    .patch(`/api/orders/${order._id}/payment`)
     .set('Authorization', `Bearer ${ownerToken}`)
-    .send({ status: 'accepted' });
-  expect(res.statusCode).toBe(200);
-  expect(res.body.order.items[0].status).toBe('accepted');
-  expect(res.body.order.items[0].acceptedAt).toBeTruthy();
+    .send({ paymentStatus: 'paid', paymentMethod: 'upi' });
+  expect(payRes.statusCode).toBe(200);
+  expect(payRes.body.order.paymentStatus).toBe('paid');
+  expect(payRes.body.order.paymentMethod).toBe('upi');
+  expect(payRes.body.order.status).toBe('delivered'); // delivery status preserved
 
-  const invalidRes = await request(app)
-    .patch(`/api/orders/${order._id}/items/${itemId}/status`)
+  // Duplicate paid request rejected
+  const dupRes = await request(app)
+    .patch(`/api/orders/${order._id}/payment`)
     .set('Authorization', `Bearer ${ownerToken}`)
-    .send({ status: 'served' });
-  expect(invalidRes.statusCode).toBe(409);
+    .send({ paymentStatus: 'paid' });
+  expect(dupRes.statusCode).toBe(409);
 });

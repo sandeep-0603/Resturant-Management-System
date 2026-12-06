@@ -228,6 +228,9 @@ function normalizeOrderRecord(order, id) {
         tableNumber: extractTableNumber(order?.tableNumber),
         total: Number(order?.total ?? order?.totalAmount) || getOrderTotals({ items: safeItems }).total,
         status: ['pending', 'confirmed', 'preparing', 'ready', 'served', 'delivered', 'paid', 'cancelled'].includes(order?.status) ? order.status : 'pending',
+        paymentStatus: order?.paymentStatus === 'paid' || order?.status === 'paid'
+            ? 'paid'
+            : (['unpaid', 'refunded'].includes(order?.paymentStatus) ? order.paymentStatus : 'unpaid'),
         createdAt: order?.createdAt || new Date().toISOString(),
         updatedAt: order?.updatedAt || order?.createdAt || new Date().toISOString()
     };
@@ -380,8 +383,7 @@ function handleLogout() {
 function openDashboard() {
     document.getElementById('ownerAuth').style.display   = 'none';
     document.getElementById('dashboard').style.display   = 'block';
-    loadRestaurantHeader();
-    loadSettingsForm();
+    loadRestaurantProfile();
     prefillQrBaseUrl();
     initializeDashboard();
     loadAnalytics();
@@ -392,14 +394,22 @@ function openDashboard() {
     switchTab('orders'); // start on Orders tab
 }
 
-function loadRestaurantHeader() {
+function loadRestaurantProfile() {
     if (!hasApiAuth()) return;
     window.ApiClient.request('/api/restaurants/me', { method: 'GET' })
         .then((data) => {
-            const name = data?.restaurant?.name || 'Restaurant';
+            if (!data?.restaurant) return;
+            const name = data.restaurant.name || 'Restaurant';
             document.getElementById('restaurantHeader').textContent = name + ' Dashboard';
+            if (typeof populateSettingsFields === 'function') {
+                populateSettingsFields(data.restaurant);
+            }
         })
-        .catch((err) => console.error('[Header] Failed to load restaurant name:', err));
+        .catch((err) => console.error('[Profile] Failed to load restaurant profile:', err));
+}
+
+function loadRestaurantHeader() {
+    loadRestaurantProfile();
 }
 
 /**
@@ -436,6 +446,7 @@ function setupOrdersListener() {
             });
             orderSocket.on('order:new', () => fetchOwnerOrders());
             orderSocket.on('order:statusUpdate', () => fetchOwnerOrders());
+            orderSocket.on('order:paymentUpdate', () => fetchOwnerOrders());
             orderSocket.on('order:itemStatusUpdate', () => fetchOwnerOrders());
         }
     }
@@ -459,32 +470,92 @@ function fetchOwnerOrders() {
         });
 }
 
-function updateOrderStatus(orderId, newStatus) {
-    if (!hasApiAuth()) return;
+let currentOrderFilter = 'all';
+const inFlightOrderActions = new Set();
+
+function setOrderFilter(filter, btnEl) {
+    currentOrderFilter = filter || 'all';
+    document.querySelectorAll('#ordersFilterBar .nav-tab').forEach(b => b.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+    renderOrders();
+}
+
+function updateOrderStatus(orderId, newStatus, buttonEl) {
+    if (!hasApiAuth() || !orderId) return;
+    const lockKey = `status:${orderId}`;
+    if (inFlightOrderActions.has(lockKey)) return;
+    inFlightOrderActions.add(lockKey);
+
+    const originalText = buttonEl ? buttonEl.textContent : '';
+    if (buttonEl) {
+        buttonEl.disabled = true;
+        buttonEl.textContent = 'Updating...';
+    }
+
     window.ApiClient.request('/api/orders/' + encodeURIComponent(orderId) + '/status', {
         method: 'PATCH',
         body: { status: newStatus },
     }).then((data) => {
         const index = orders.findIndex((order) => String(order.id) === String(orderId));
         if (index >= 0) orders[index] = normalizeOrderRecord(data.order, data.order._id);
-        if (newStatus === 'paid') markTableFree(extractTableNumber(data.order.tableNumber));
+        if (newStatus === 'cancelled') setupTablesListener();
         renderOrders();
         renderTables();
         renderBilling();
     }).catch((err) => {
         alert(err.message || 'Failed to update order status. Please try again.');
+        if (buttonEl) {
+            buttonEl.disabled = false;
+            buttonEl.textContent = originalText;
+        }
+    }).finally(() => {
+        inFlightOrderActions.delete(lockKey);
     });
 }
 
-function confirmOrderItem(orderId)  { updateOrderStatus(orderId, 'confirmed'); }
-function deliverOrderItem(orderId)  { updateOrderStatus(orderId, 'delivered'); }
-function markAsPaid(orderId)        { updateOrderStatus(orderId, 'paid'); }
+function confirmOrderItem(orderId, btn)  { updateOrderStatus(orderId, 'confirmed', btn); }
+function rejectOrderItem(orderId, btn)   { updateOrderStatus(orderId, 'cancelled', btn); }
+function prepareOrderItem(orderId, btn)  { updateOrderStatus(orderId, 'preparing', btn); }
+function readyOrderItem(orderId, btn)    { updateOrderStatus(orderId, 'ready', btn); }
+function deliverOrderItem(orderId, btn)  { updateOrderStatus(orderId, 'delivered', btn); }
+
+function markAsPaid(orderId, buttonEl) {
+    if (!hasApiAuth() || !orderId) return;
+    const lockKey = `payment:${orderId}`;
+    if (inFlightOrderActions.has(lockKey)) return;
+    inFlightOrderActions.add(lockKey);
+
+    const originalText = buttonEl ? buttonEl.textContent : '';
+    if (buttonEl) {
+        buttonEl.disabled = true;
+        buttonEl.textContent = 'Processing...';
+    }
+
+    window.ApiClient.request('/api/orders/' + encodeURIComponent(orderId) + '/payment', {
+        method: 'PATCH',
+        body: { paymentStatus: 'paid' },
+    }).then((data) => {
+        const index = orders.findIndex((order) => String(order.id) === String(orderId));
+        if (index >= 0) orders[index] = normalizeOrderRecord(data.order, data.order._id);
+        setupTablesListener();
+        renderOrders();
+        renderTables();
+        renderBilling();
+    }).catch((err) => {
+        alert(err.message || 'Failed to update payment status. Please try again.');
+        if (buttonEl) {
+            buttonEl.disabled = false;
+            buttonEl.textContent = originalText;
+        }
+    }).finally(() => {
+        inFlightOrderActions.delete(lockKey);
+    });
+}
 
 function renderOrders() {
     const container = document.getElementById('orders-container');
     if (!container) return;
 
-    // 24-hour frontend filter — orders remain in Firebase
     const now = new Date();
     const recentOrders = orders.filter(order => {
         const orderTime = new Date(order.createdAt || Date.now());
@@ -492,42 +563,69 @@ function renderOrders() {
         return diffHours <= 24;
     });
 
-    if (recentOrders.length === 0) {
-        container.innerHTML = '<div class="empty-state"><h3>No recent orders</h3><p>No orders in the last 24 hours</p></div>';
+    const filteredOrders = recentOrders.filter(order => {
+        if (currentOrderFilter === 'all') return true;
+        if (currentOrderFilter === 'unpaid') {
+            return order.paymentStatus !== 'paid' && order.status !== 'cancelled';
+        }
+        return order.status === currentOrderFilter;
+    });
+
+    if (filteredOrders.length === 0) {
+        container.innerHTML = '<div class="empty-state"><h3>No matching orders</h3><p>No orders found for the selected filter in the last 24 hours</p></div>';
         return;
     }
 
-    container.innerHTML = recentOrders.map(order => {
-        const statusClass = 'status-' + (order.status || 'pending');
-        const statusLabel = (order.status || 'pending').charAt(0).toUpperCase() + (order.status || 'pending').slice(1);
+    container.innerHTML = filteredOrders.map(order => {
+        const status = order.status || 'pending';
+        const isPaid = order.paymentStatus === 'paid';
+        const statusClass = 'status-' + status;
+        const statusLabel = status.charAt(0).toUpperCase() + status.slice(1);
         const tableLabel = extractTableNumber(order.tableNumber) || '-';
         const createdAt = new Date(order.createdAt || Date.now());
+        const safeId = escapeHTML(order.id);
+
+        const actionButtons = [];
+        if (status === 'pending') {
+            actionButtons.push(`<button class="btn btn-confirm" onclick="confirmOrderItem('${safeId}', this)">Accept</button>`);
+            actionButtons.push(`<button class="btn btn-cancel" onclick="rejectOrderItem('${safeId}', this)">Reject</button>`);
+        } else if (status === 'confirmed') {
+            actionButtons.push(`<button class="btn btn-confirm" onclick="prepareOrderItem('${safeId}', this)">Prepare</button>`);
+            actionButtons.push(`<button class="btn btn-view" onclick="readyOrderItem('${safeId}', this)">Mark Ready</button>`);
+            actionButtons.push(`<button class="btn btn-deliver" onclick="deliverOrderItem('${safeId}', this)">Deliver</button>`);
+            actionButtons.push(`<button class="btn btn-cancel" onclick="rejectOrderItem('${safeId}', this)">Reject</button>`);
+        } else if (status === 'preparing') {
+            actionButtons.push(`<button class="btn btn-view" onclick="readyOrderItem('${safeId}', this)">Mark Ready</button>`);
+            actionButtons.push(`<button class="btn btn-deliver" onclick="deliverOrderItem('${safeId}', this)">Deliver</button>`);
+            actionButtons.push(`<button class="btn btn-cancel" onclick="rejectOrderItem('${safeId}', this)">Reject</button>`);
+        } else if (status === 'ready' || status === 'served') {
+            actionButtons.push(`<button class="btn btn-deliver" onclick="deliverOrderItem('${safeId}', this)">Deliver</button>`);
+        }
+
+        if (!isPaid && status !== 'cancelled') {
+            actionButtons.push(`<button class="btn btn-pay" onclick="markAsPaid('${safeId}', this)">Mark Paid</button>`);
+        }
+
         return `
         <div class="order-card">
             <div class="order-header">
-                <span class="order-id">${order.id ? order.id.slice(-8).toUpperCase() : 'ORDER'}</span>
-                <span class="table-badge">Table ${tableLabel}</span>
+                <span class="order-id">${order.id ? escapeHTML(order.id.slice(-8).toUpperCase()) : 'ORDER'}</span>
+                <span class="table-badge">Table ${escapeHTML(tableLabel)}</span>
             </div>
             <div class="order-items">
                 ${(order.items || []).map(i => `
                     <div class="order-item">
-                        <strong>${i.name}</strong> &times; ${i.quantity} = &#8377;${i.price * i.quantity}
+                        <strong>${escapeHTML(i.name)}</strong> &times; ${i.quantity} = &#8377;${i.price * i.quantity}
                     </div>`).join('')}
             </div>
-            ${order.note ? `<p style="font-size:13px;color:#888;margin:8px 0;">Note: ${order.note}</p>` : ''}
+            ${order.note ? `<p style="font-size:13px;color:#888;margin:8px 0;">Note: ${escapeHTML(order.note)}</p>` : ''}
             <div class="order-time">${createdAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</div>
-            <span class="status-badge ${statusClass}">${statusLabel}</span>
-            <div class="order-actions">
-                <button class="btn btn-confirm"
-                        onclick="confirmOrderItem('${order.id}')"
-                        ${order.status !== 'pending' ? 'disabled' : ''}>
-                    Confirm
-                </button>
-                <button class="btn btn-deliver"
-                        onclick="deliverOrderItem('${order.id}')"
-                        ${order.status !== 'confirmed' ? 'disabled' : ''}>
-                    Deliver
-                </button>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+                <span class="status-badge ${statusClass}">${statusLabel}</span>
+                <span class="payment-status ${isPaid ? 'payment-paid' : 'payment-unpaid'}">${isPaid ? 'Paid' : 'Unpaid'}</span>
+            </div>
+            <div class="order-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+                ${actionButtons.join('')}
             </div>
         </div>`;
     }).join('');
@@ -634,9 +732,8 @@ function renderTables() {
         if (!t) return;
 
         const status = order.status || 'pending';
-        if (status === 'paid') return;
+        if (order.paymentStatus === 'paid' || status === 'paid' || status === 'cancelled') return;
 
-        // Skip orders older than 24 hours — they are no longer active
         const orderTime = new Date(order.createdAt || 0);
         const diffHours = (now - orderTime) / (1000 * 60 * 60);
         if (diffHours > 24) return;
@@ -679,25 +776,26 @@ function renderBilling() {
     const container = document.getElementById('billing-container');
     if (!container) return;
 
-    const billableOrders = orders.filter(o => o.status === 'delivered' || o.status === 'paid');
+    const billableOrders = orders.filter(o => o.status !== 'cancelled');
 
     if (billableOrders.length === 0) {
-        container.innerHTML = '<div class="empty-state"><h3>No bills yet</h3><p>Delivered orders will appear here</p></div>';
+        container.innerHTML = '<div class="empty-state"><h3>No bills yet</h3><p>Orders will appear here for billing</p></div>';
         return;
     }
 
     container.innerHTML = billableOrders.map(order => {
         const totals      = getOrderTotals(order);
-        const isPaid      = order.status === 'paid';
+        const isPaid      = order.paymentStatus === 'paid';
         const createdAt   = new Date(order.createdAt || Date.now()).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
         const tableLabel  = extractTableNumber(order.tableNumber) || '-';
+        const safeId      = escapeHTML(order.id);
 
         return `
         <div class="bill-card">
             <div class="bill-header">
                 <div>
-                    <strong>Order: ${order.id ? order.id.slice(-8).toUpperCase() : ''}</strong><br>
-                    <span style="font-size:13px;color:#666;">Table ${tableLabel} &bull; ${createdAt}</span>
+                    <strong>Order: ${order.id ? escapeHTML(order.id.slice(-8).toUpperCase()) : ''}</strong><br>
+                    <span style="font-size:13px;color:#666;">Table ${escapeHTML(tableLabel)} &bull; ${createdAt}</span>
                 </div>
                 <span class="payment-status ${isPaid ? 'payment-paid' : 'payment-unpaid'}">
                     ${isPaid ? 'Paid' : 'Unpaid'}
@@ -709,20 +807,21 @@ function renderBilling() {
                 <div class="bill-row total"><span>Grand Total:</span><span>&#8377;${totals.total}</span></div>
             </div>
             <div class="bill-actions">
-                <button class="btn btn-pay" onclick="markAsPaid('${order.id}')" ${isPaid ? 'disabled' : ''}>
-                    Mark as Paid
+                <button class="btn btn-pay" onclick="markAsPaid('${safeId}', this)" ${isPaid ? 'disabled' : ''}>
+                    ${isPaid ? 'Paid' : 'Mark as Paid'}
                 </button>
-                <button class="btn btn-view" onclick="viewBill('${order.id}')">View Bill</button>
-                <button class="btn btn-print" onclick="printBill('${order.id}')">&#129534; Print Bill</button>
+                <button class="btn btn-view" onclick="viewBill('${safeId}')">View Bill</button>
+                <button class="btn btn-print" onclick="printBill('${safeId}')">&#129534; Print Bill</button>
             </div>
         </div>`;
     }).join('');
 }
 
 function viewBill(orderId) {
-    const order = orders.find(o => o.id === orderId);
+    const order = orders.find(o => String(o.id) === String(orderId));
     if (!order) return;
     const totals = getOrderTotals(order);
+    const payLabel = (order.paymentStatus || 'unpaid').toUpperCase();
     alert(
         'BILL DETAILS\n' +
         '\u2501'.repeat(22) + '\n' +
@@ -734,7 +833,8 @@ function viewBill(orderId) {
         'Tax (5%): \u20B9' + totals.tax + '\n' +
         '\u2501'.repeat(22) + '\n' +
         'GRAND TOTAL: \u20B9' + totals.total + '\n' +
-        'Status: ' + (order.status || 'unpaid').toUpperCase()
+        'Order Status: ' + (order.status || 'pending').toUpperCase() + '\n' +
+        'Payment Status: ' + payLabel
     );
 }
 
@@ -794,8 +894,8 @@ function printBill(orderId) {
         '<div class="row grand"><span>Grand Total:</span><span>\u20B9' + totals.total + '</span></div>' +
         '</div>' +
         '<div style="text-align:center;margin-top:15px;">' +
-        '<span class="status ' + (order.status === 'paid' ? 'status-paid' : 'status-unpaid') + '">' +
-        (order.status === 'paid' ? 'PAID' : 'UNPAID') + '</span></div>' +
+        '<span class="status ' + (order.paymentStatus === 'paid' ? 'status-paid' : 'status-unpaid') + '">' +
+        (order.paymentStatus === 'paid' ? 'PAID' : 'UNPAID') + '</span></div>' +
         '<div class="footer">Thank You! Visit Again \uD83D\uDE0A</div>' +
         '</body></html>';
 
@@ -898,27 +998,29 @@ function addMenuItem(event) {
     const type     = document.querySelector('input[name="itemType"]:checked')?.value || 'veg';
     const imagePreview = document.getElementById('imagePreview');
     const uploadedImage = imagePreview?.classList.contains('show') ? imagePreview.src : null;
+    const submitBtn = document.querySelector('#addMenuForm button[type="submit"]');
 
     if (!name)            { alert('Please enter item name'); return; }
     if (!price || price <= 0) { alert('Please enter a valid price'); return; }
     if (!category)        { alert('Please select a category'); return; }
 
-    const newId = menuItems.length > 0 ? Math.max(...menuItems.map(i => i.id || 0)) + 1 : 1;
-
-    menuItems.push({
-        id:        newId,
+    const draftItem = {
+        id:        'tmp-' + Date.now(),
         name:      name,
         price:     price,
         category:  category,
         type:      type,
         image:     uploadedImage || DEFAULT_IMAGE,
         available: true
-    });
+    };
+
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Adding...'; }
 
     const persistPromise = hasApiAuth()
-        ? persistMenuCreate(menuItems[menuItems.length - 1]).then((created) => {
-            const index = menuItems.length - 1;
-            if (created) menuItems[index] = { ...menuItems[index], ...created, id: created._id };
+        ? persistMenuCreate(draftItem).then((created) => {
+            if (created) {
+                menuItems.push({ ...draftItem, ...created, id: created._id });
+            }
         })
         : saveMenu();
 
@@ -926,11 +1028,13 @@ function addMenuItem(event) {
         const form = document.getElementById('addMenuForm');
         if (form) form.reset();
         if (imagePreview) { imagePreview.src = ''; imagePreview.classList.remove('show'); }
-        debugLog('[Menu] Added menu item', { id: newId, name });
+        renderMenu();
         alert('Menu item added successfully!');
     }).catch(err => {
         console.error('Failed to save menu item:', err);
-        alert('Failed to save menu. Please try again.');
+        alert(err?.message || 'Failed to save menu. Please try again.');
+    }).finally(() => {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = '&#10133; Add Item'; }
     });
 }
 
@@ -938,11 +1042,13 @@ function toggleAvailability(itemId) {
     const item = menuItems.find(i => String(i.id) === String(itemId));
     if (!item) return;
     item.available = !item.available;
+    renderMenu();
     const persistPromise = hasApiAuth()
         ? persistMenuUpdate(item)
         : saveMenu();
     persistPromise.catch(err => {
         item.available = !item.available;
+        renderMenu();
         console.error('Failed to update item availability:', err);
         alert('Failed to update menu. Please try again.');
     });
@@ -982,6 +1088,7 @@ function saveEdit() {
 
     persistPromise.then(() => {
         closeEditModal();
+        renderMenu();
         alert('Menu item updated successfully!');
     }).catch(err => {
         console.error('Failed to update menu item:', err);
@@ -992,13 +1099,17 @@ function saveEdit() {
 function deleteMenuItem(itemId) {
     const item = menuItems.find(i => String(i.id) === String(itemId));
     if (!confirm('Delete "' + (item?.name || 'item') + '"?')) return;
+    const prevItems = [...menuItems];
     menuItems = menuItems.filter(i => String(i.id) !== String(itemId));
+    renderMenu();
     const persistPromise = hasApiAuth()
         ? persistMenuDelete(item)
         : saveMenu();
     persistPromise.then(() => {
         alert('Menu item deleted.');
     }).catch(err => {
+        menuItems = prevItems;
+        renderMenu();
         console.error('Failed to delete menu item:', err);
         alert('Failed to save menu. Please try again.');
     });
@@ -1020,7 +1131,9 @@ function handleImageChange(event) {
             const persistPromise = hasApiAuth()
                 ? persistMenuUpdate(item)
                 : saveMenu();
-            persistPromise.catch(err => {
+            persistPromise.then(() => {
+                renderMenu();
+            }).catch(err => {
                 console.error('Failed to update menu image:', err);
                 alert('Failed to save menu. Please try again.');
             });

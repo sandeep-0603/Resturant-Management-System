@@ -56,14 +56,13 @@ describe('End-to-End Customer -> Owner -> Staff -> Review -> Analytics Flow', ()
     tableNumber = tablesRes.body.tables[0].tableNumber;
   });
 
-  test('Step 2: Owner creates chef (indian) and waiter (general) staff accounts and logs them in', async () => {
+  test('Step 2: Owner creates staff directory records without requiring separate staff login', async () => {
     const chefCreate = await request(app)
       .post('/api/staff')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({
         name: 'Chef Arjun',
         phone: '9600000011',
-        password: 'Staff@1234',
         role: 'chef',
         department: 'indian',
         staffId: 'S001',
@@ -77,25 +76,12 @@ describe('End-to-End Customer -> Owner -> Staff -> Review -> Analytics Flow', ()
       .send({
         name: 'Waiter Vikram',
         phone: '9600000012',
-        password: 'Staff@1234',
         role: 'waiter',
         department: 'indian',
         staffId: 'S002',
         salary: 18000,
       });
     expect(waiterCreate.statusCode).toBe(201);
-
-    const chefLogin = await request(app)
-      .post('/api/auth/staff/login')
-      .send({ phone: '9600000011', password: 'Staff@1234' });
-    expect(chefLogin.statusCode).toBe(200);
-    chefToken = chefLogin.body.token;
-
-    const waiterLogin = await request(app)
-      .post('/api/auth/staff/login')
-      .send({ phone: '9600000012', password: 'Staff@1234' });
-    expect(waiterLogin.statusCode).toBe(200);
-    waiterToken = waiterLogin.body.token;
   });
 
   test('Step 3: Owner adds a custom menu item and updates restaurant settings', async () => {
@@ -147,34 +133,8 @@ describe('End-to-End Customer -> Owner -> Staff -> Review -> Analytics Flow', ()
     expect(occupiedTable.status).toBe('occupied');
   });
 
-  test('Step 5: Chef processes item (accepted -> preparing -> ready) and Waiter marks served', async () => {
-    // Chef sees the order in department queue
-    const staffOrders = await request(app)
-      .get('/api/staff/orders')
-      .set('Authorization', `Bearer ${chefToken}`);
-    expect(staffOrders.statusCode).toBe(200);
-    expect(staffOrders.body.orders.length).toBe(1);
-
-    for (const nextStatus of ['accepted', 'preparing', 'ready']) {
-      const res = await request(app)
-        .patch(`/api/staff/orders/${orderId}/items/${orderItemId}/status`)
-        .set('Authorization', `Bearer ${chefToken}`)
-        .send({ status: nextStatus });
-      expect(res.statusCode).toBe(200);
-      expect(res.body.order.items[0].status).toBe(nextStatus);
-    }
-
-    const servedRes = await request(app)
-      .patch(`/api/staff/orders/${orderId}/items/${orderItemId}/status`)
-      .set('Authorization', `Bearer ${waiterToken}`)
-      .send({ status: 'served' });
-    expect(servedRes.statusCode).toBe(200);
-    expect(servedRes.body.order.items[0].status).toBe('served');
-    expect(servedRes.body.order.items[0].servedAt).toBeTruthy();
-  });
-
-  test('Step 6: Owner transitions order through confirmed -> preparing -> ready -> served -> paid and frees table', async () => {
-    for (const status of ['confirmed', 'preparing', 'ready', 'served', 'paid']) {
+  test('Step 5: Owner transitions order through confirmed -> preparing -> ready -> delivered and marks payment Paid', async () => {
+    for (const status of ['confirmed', 'preparing', 'ready', 'delivered']) {
       const res = await request(app)
         .patch(`/api/orders/${orderId}/status`)
         .set('Authorization', `Bearer ${ownerToken}`)
@@ -182,6 +142,14 @@ describe('End-to-End Customer -> Owner -> Staff -> Review -> Analytics Flow', ()
       expect(res.statusCode).toBe(200);
       expect(res.body.order.status).toBe(status);
     }
+
+    const payRes = await request(app)
+      .patch(`/api/orders/${orderId}/payment`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ paymentStatus: 'paid', paymentMethod: 'cash' });
+    expect(payRes.statusCode).toBe(200);
+    expect(payRes.body.order.paymentStatus).toBe('paid');
+    expect(payRes.body.order.status).toBe('delivered');
 
     // Table should be available again after payment
     const tablesRes = await request(app).get(`/api/restaurants/${restaurantId}/tables`);
