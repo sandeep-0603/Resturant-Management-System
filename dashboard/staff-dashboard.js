@@ -102,18 +102,27 @@ function showQueue() {
         `${staffClaims?.role || 'staff'} · ${staffClaims?.department || 'general'}`;
     loadQueue().catch((err) => alert(err.message));
 
-    if (window.io) {
-        socket = window.io(window.ApiClient.getBaseUrl(), {
+    if (!socket && window.ApiClient?.createSocket) {
+        socket = window.ApiClient.createSocket({
             auth: { token: staffToken },
         });
-        socket.emit('join:restaurant', { restaurantId: staffClaims.restaurantId });
-        socket.on('order:new', loadQueue);
-        socket.on('order:itemStatusUpdate', loadQueue);
+        if (socket) {
+            socket.on('connect', () => {
+                socket.emit('join:restaurant', { restaurantId: staffClaims.restaurantId });
+                loadQueue().catch(() => {});
+            });
+            socket.on('order:new', () => loadQueue().catch(() => {}));
+            socket.on('order:statusUpdate', () => loadQueue().catch(() => {}));
+            socket.on('order:itemStatusUpdate', () => loadQueue().catch(() => {}));
+        }
     }
 }
 
 document.getElementById('logoutButton').addEventListener('click', () => {
-    if (socket) socket.disconnect();
+    if (socket) {
+        socket.disconnect();
+        socket = null;
+    }
     sessionStorage.removeItem('staffToken');
     sessionStorage.removeItem('authToken');
     sessionStorage.removeItem('staffUser');

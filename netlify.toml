@@ -1,9 +1,0 @@
-[[redirects]]
-  from = "/dashboard"
-  to = "/dashboard/owner-dashboard.html"
-  status = 301
-
-[[redirects]]
-  from = "/dashboard.html"
-  to = "/dashboard/owner-dashboard.html"
-  status = 301

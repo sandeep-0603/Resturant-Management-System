@@ -206,11 +206,13 @@ async function updateOwnerOrderStatus(req, res, next) {
     }
     const io = getSocket();
     if (io) {
-      io.to(`restaurant:${restaurantId}`).emit('order:statusUpdate', {
+      const payload = {
         orderId: order._id,
         status,
         updatedBy: req.user.role,
-      });
+      };
+      io.to(`restaurant:${restaurantId}`).emit('order:statusUpdate', payload);
+      io.to(`order:${order._id}`).emit('order:statusUpdate', payload);
     }
     return res.json({ order });
   } catch (err) {
@@ -255,12 +257,15 @@ async function updateStaffItemStatus(req, res, next) {
 
     const io = getSocket();
     if (io) {
-      io.to(`restaurant:${restaurantId}`).emit('order:itemStatusUpdate', {
+      const payload = {
         orderId: order._id,
         itemId: item._id,
+        itemName: item.name,
         status,
         department: item.department,
-      });
+      };
+      io.to(`restaurant:${restaurantId}`).emit('order:itemStatusUpdate', payload);
+      io.to(`order:${order._id}`).emit('order:itemStatusUpdate', payload);
     }
     return res.json({ order });
   } catch (err) {

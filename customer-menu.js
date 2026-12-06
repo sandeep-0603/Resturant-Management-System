@@ -504,10 +504,16 @@ function updateSummary() {
     }
 }
 
+let customerOrderSocket = null;
+
 function stopOrderTracking() {
     if (window.__orderStatusPoll) {
         window.clearInterval(window.__orderStatusPoll);
         window.__orderStatusPoll = null;
+    }
+    if (customerOrderSocket) {
+        customerOrderSocket.disconnect();
+        customerOrderSocket = null;
     }
 }
 
@@ -516,20 +522,80 @@ function startOrderTracking() {
         return;
     }
     stopOrderTracking();
+
     let lastStatus = "pending";
-    const poll = window.setInterval(() => {
+    const notifiedItemStates = new Set();
+
+    function handleOrderStatusChange(status) {
+        if (!status || status === lastStatus) return;
+        lastStatus = status;
+        if (status === 'confirmed') showToast("Your order has been confirmed. Preparing your food now.", "notification");
+        if (status === 'preparing') showToast("Your order is being prepared.", "notification");
+        if (status === 'ready') showToast("Your order is ready!", "notification");
+        if (status === 'served') showToast("Your order has been served. Enjoy your meal!", "notification");
+        if (status === 'delivered') showToast("Your order has been delivered. Enjoy your meal.", "notification");
+        if (status === 'paid') showToast("Your bill has been marked as paid.", "notification");
+    }
+
+    function handleItemStatusChange(payload) {
+        if (!payload || String(payload.orderId) !== String(currentOrderId)) return;
+        const key = `${payload.itemId}:${payload.status}`;
+        if (notifiedItemStates.has(key)) return;
+        notifiedItemStates.add(key);
+
+        const label = payload.itemName ? `${payload.itemName}: ` : "Order item ";
+        if (payload.status === 'accepted') showToast(`${label}accepted by kitchen.`, "notification");
+        if (payload.status === 'preparing') showToast(`${label}is now being prepared.`, "notification");
+        if (payload.status === 'ready') showToast(`${label}is ready!`, "notification");
+        if (payload.status === 'served') showToast(`${label}has been served.`, "notification");
+    }
+
+    function syncOrderFromServer() {
+        if (!restaurantId || !currentOrderId) return;
         window.ApiClient.request('/api/restaurants/' + encodeURIComponent(restaurantId) + '/orders/' + encodeURIComponent(currentOrderId), { method: 'GET' })
             .then((data) => {
-                const status = data.order?.status || 'pending';
-                if (status === lastStatus) return;
-                if (status === 'confirmed') showToast("Your order has been confirmed. Preparing your food now.", "notification");
-                if (status === 'delivered') showToast("Your order has been delivered. Enjoy your meal.", "notification");
-                if (status === 'paid') showToast("Your bill has been marked as paid.", "notification");
-                lastStatus = status;
+                const order = data.order;
+                if (!order) return;
+                handleOrderStatusChange(order.status || 'pending');
+                (order.items || []).forEach((item) => {
+                    if (item && item._id && item.status && item.status !== 'pending') {
+                        handleItemStatusChange({
+                            orderId: order._id,
+                            itemId: item._id,
+                            itemName: item.name,
+                            status: item.status,
+                        });
+                    }
+                });
             })
             .catch(() => {});
-    }, 3000);
-    window.__orderStatusPoll = poll;
+    }
+
+    if (window.ApiClient.createSocket) {
+        customerOrderSocket = window.ApiClient.createSocket();
+        if (customerOrderSocket) {
+            customerOrderSocket.on('connect', () => {
+                customerOrderSocket.emit('join:order', {
+                    orderId: currentOrderId,
+                    restaurantId,
+                });
+                syncOrderFromServer();
+            });
+            customerOrderSocket.on('order:statusUpdate', (payload) => {
+                if (payload && String(payload.orderId) === String(currentOrderId)) {
+                    handleOrderStatusChange(payload.status);
+                }
+            });
+            customerOrderSocket.on('order:itemStatusUpdate', handleItemStatusChange);
+        }
+    }
+
+    // Fallback reconciliation poll only when Socket.IO is disconnected
+    window.__orderStatusPoll = window.setInterval(() => {
+        if (!customerOrderSocket || !customerOrderSocket.connected) {
+            syncOrderFromServer();
+        }
+    }, 8000);
 }
 
 function confirmOrder() {

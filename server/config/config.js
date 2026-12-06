@@ -7,6 +7,9 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
+const nodeEnv = process.env.NODE_ENV || 'development';
+const isProduction = nodeEnv === 'production' || Boolean(process.env.VERCEL);
+
 const corsOriginRaw = process.env.CORS_ORIGIN || '*';
 const corsOrigins = corsOriginRaw === '*'
   ? '*'
@@ -14,11 +17,13 @@ const corsOrigins = corsOriginRaw === '*'
 
 const config = {
   port:         parseInt(process.env.PORT, 10) || 5000,
-  nodeEnv:      process.env.NODE_ENV || 'development',
-  mongoUri:     process.env.MONGODB_URI || 'mongodb://localhost:27017/smart_restaurant',
+  nodeEnv,
+  isProduction,
+  mongoUri:     process.env.MONGODB_URI || (isProduction ? '' : 'mongodb://localhost:27017/smart_restaurant'),
   jwtSecret:    process.env.JWT_SECRET || '',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   corsOrigins,
+  redisUrl:     process.env.REDIS_URL || '',
 };
 
 // ── Startup validation ──────────────────────────────────
@@ -27,10 +32,13 @@ if (!config.mongoUri)   missing.push('MONGODB_URI');
 if (!config.jwtSecret)  missing.push('JWT_SECRET');
 
 if (missing.length > 0) {
-  console.error(
+  const msg =
     `[Config] Missing required environment variables: ${missing.join(', ')}\n` +
-    `  Copy .env.example to .env and fill in the values.`
-  );
+    `  Copy .env.example to .env and fill in the values.`;
+  console.error(msg);
+  if (process.env.VERCEL) {
+    throw new Error(msg);
+  }
   process.exit(1);
 }
 

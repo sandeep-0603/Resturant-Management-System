@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node -e \"const fs=require('fs');const url=(process.env.API_BASE_URL||'').trim();if(url){fs.writeFileSync('js/env.js','window.API_BASE_URL='+JSON.stringify(url)+';\\n');}\"",
+  "outputDirectory": ".",
+  "redirects": [
+    {
+      "source": "/dashboard",
+      "destination": "/dashboard/owner-dashboard.html",
+      "permanent": true
+    },
+    {
+      "source": "/dashboard.html",
+      "destination": "/dashboard/owner-dashboard.html",
+      "permanent": true
+    }
+  ]
+}

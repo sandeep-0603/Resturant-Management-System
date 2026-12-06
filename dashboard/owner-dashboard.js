@@ -421,16 +421,29 @@ function initializeDashboard() {
 /* ─── ORDERS — REST API + SOCKET.IO ─────────────────── */
 function setupOrdersListener() {
     if (!hasApiAuth()) return;
-    if (window.io && !orderSocket) {
-        orderSocket = window.io(window.ApiClient?.getBaseUrl?.() || undefined, {
-            auth: { token: window.ApiClient?.getToken?.() || '' },
+    if (!orderSocket && window.ApiClient?.createSocket) {
+        orderSocket = window.ApiClient.createSocket({
+            auth: { token: window.ApiClient.getToken() || '' },
         });
-        orderSocket.emit('join:restaurant', { restaurantId: currentRestaurantId });
-        orderSocket.emit('join:owner', { restaurantId: currentRestaurantId });
-        orderSocket.on('order:new', () => setupOrdersListener());
-        orderSocket.on('order:statusUpdate', () => setupOrdersListener());
-        orderSocket.on('order:itemStatusUpdate', () => setupOrdersListener());
+        if (orderSocket) {
+            const joinRooms = () => {
+                orderSocket.emit('join:restaurant', { restaurantId: currentRestaurantId });
+                orderSocket.emit('join:owner', { restaurantId: currentRestaurantId });
+            };
+            orderSocket.on('connect', () => {
+                joinRooms();
+                fetchOwnerOrders();
+            });
+            orderSocket.on('order:new', () => fetchOwnerOrders());
+            orderSocket.on('order:statusUpdate', () => fetchOwnerOrders());
+            orderSocket.on('order:itemStatusUpdate', () => fetchOwnerOrders());
+        }
     }
+    fetchOwnerOrders();
+}
+
+function fetchOwnerOrders() {
+    if (!hasApiAuth()) return;
     window.ApiClient.request('/api/orders', { method: 'GET' })
         .then((data) => {
             orders = (Array.isArray(data.orders) ? data.orders : []).map((order) =>

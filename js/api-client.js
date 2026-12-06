@@ -2,10 +2,11 @@
     const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     const DEFAULT_API_BASE = isLocalHost
         ? `${window.location.protocol}//${window.location.hostname}:5000`
-        : 'https://resturant-management-system-y8nx.onrender.com';
+        : window.location.origin;
 
     function getApiBase() {
-        return window.API_BASE_URL || DEFAULT_API_BASE;
+        const configured = (window.API_BASE_URL || '').trim().replace(/\/+$/, '');
+        return configured || DEFAULT_API_BASE;
     }
 
     function getToken() {
@@ -19,9 +20,24 @@
         }
     }
 
+    function createSocket(options) {
+        if (!window.io) return null;
+        const opts = options || {};
+        return window.io(getApiBase(), {
+            reconnection: true,
+            reconnectionAttempts: Infinity,
+            reconnectionDelay: 1000,
+            reconnectionDelayMax: 15000,
+            randomizationFactor: 0.5,
+            transports: ['websocket', 'polling'],
+            ...opts,
+        });
+    }
+
     window.ApiClient = {
         getBaseUrl: getApiBase,
         getToken,
+        createSocket,
         async request(path, options) {
             const settings = { ...(options || {}) };
             settings.headers = { ...(settings.headers || {}) };
