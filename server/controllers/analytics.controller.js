@@ -24,14 +24,14 @@ async function getAnalytics(req, res, next) {
       if (req.query.startDate) {
         const start = new Date(req.query.startDate);
         if (!isNaN(start.getTime())) {
-          start.setHours(0, 0, 0, 0);
+          start.setUTCHours(0, 0, 0, 0);
           dateFilter.createdAt.$gte = start;
         }
       }
       if (req.query.endDate) {
         const end = new Date(req.query.endDate);
         if (!isNaN(end.getTime())) {
-          end.setHours(23, 59, 59, 999);
+          end.setUTCHours(23, 59, 59, 999);
           dateFilter.createdAt.$lte = end;
         }
       }
@@ -130,14 +130,14 @@ async function exportAnalytics(req, res, next) {
       if (req.query.startDate) {
         const start = new Date(req.query.startDate);
         if (!isNaN(start.getTime())) {
-          start.setHours(0, 0, 0, 0);
+          start.setUTCHours(0, 0, 0, 0);
           dateFilter.createdAt.$gte = start;
         }
       }
       if (req.query.endDate) {
         const end = new Date(req.query.endDate);
         if (!isNaN(end.getTime())) {
-          end.setHours(23, 59, 59, 999);
+          end.setUTCHours(23, 59, 59, 999);
           dateFilter.createdAt.$lte = end;
         }
       }
