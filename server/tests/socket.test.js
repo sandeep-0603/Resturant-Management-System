@@ -38,6 +38,14 @@ function connectSocketClient(token) {
         ws.send(token ? `40${JSON.stringify({ token })}` : '40');
         return;
       }
+      if (msg.startsWith('44')) {
+        if (!settled) {
+          settled = true;
+          ws.close();
+          reject(new Error('Socket authentication rejected'));
+        }
+        return;
+      }
       if (msg.startsWith('40')) {
         if (!settled) {
           settled = true;

@@ -54,17 +54,22 @@ if (!io) {
     }
   }
 
-  io.on('connection', (socket) => {
-    let claims = null;
+  io.use((socket, next) => {
     const token = socket.handshake.auth && socket.handshake.auth.token;
-    if (token) {
-      try {
-        claims = verifyToken(token);
-      } catch (_) {
-        socket.disconnect(true);
-        return;
-      }
+    if (!token) {
+      socket.data.claims = null;
+      return next();
     }
+    try {
+      socket.data.claims = verifyToken(token);
+      return next();
+    } catch (_) {
+      return next(new Error('Authentication error'));
+    }
+  });
+
+  io.on('connection', (socket) => {
+    const claims = socket.data.claims || null;
 
     socket.on('join:restaurant', (payload) => {
       if (!payload || !payload.restaurantId || !claims) return;
