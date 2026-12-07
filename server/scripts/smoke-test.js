@@ -84,8 +84,22 @@ async function runSmoke(baseUrl) {
   assert.strictEqual(track.status, 200);
   console.log('[Smoke] 4/8 Order placement & tracking passed');
 
-  // 5. Owner order workflow (confirmed -> preparing -> ready -> delivered) & payment (paid)
-  for (const status of ['confirmed', 'preparing', 'ready', 'delivered']) {
+  // 5. Owner order workflow (confirmed -> delivered) & payment (paid)
+  const invalidPrep = await request(baseUrl, `/api/orders/${orderId}/status`, {
+    method: 'PATCH',
+    token: ownerToken,
+    body: { status: 'preparing' },
+  });
+  assert.strictEqual(invalidPrep.status, 409, 'Preparing transition should be rejected');
+
+  const earlyPay = await request(baseUrl, `/api/orders/${orderId}/payment`, {
+    method: 'PATCH',
+    token: ownerToken,
+    body: { paymentStatus: 'paid', paymentMethod: 'cash' },
+  });
+  assert.strictEqual(earlyPay.status, 409, 'Early payment before delivery should be rejected');
+
+  for (const status of ['confirmed', 'delivered']) {
     const res = await request(baseUrl, `/api/orders/${orderId}/status`, {
       method: 'PATCH',
       token: ownerToken,
@@ -100,7 +114,8 @@ async function runSmoke(baseUrl) {
   });
   assert.strictEqual(payRes.status, 200, 'Payment update failed');
   assert.strictEqual(payRes.data.order.paymentStatus, 'paid');
-  console.log('[Smoke] 5/8 Order workflow & payment passed');
+  assert.strictEqual(payRes.data.table.status, 'available');
+  console.log('[Smoke] 5/9 Order workflow, payment & table sync passed');
 
   // 6. Customer review & owner review list
   const review = await request(baseUrl, `/api/restaurants/${restaurantId}/reviews`, {
@@ -112,7 +127,7 @@ async function runSmoke(baseUrl) {
   const ownerReviews = await request(baseUrl, '/api/reviews', { token: ownerToken });
   assert.strictEqual(ownerReviews.status, 200);
   assert(ownerReviews.data.reviews.length >= 1);
-  console.log('[Smoke] 6/8 Reviews passed');
+  console.log('[Smoke] 6/9 Reviews passed');
 
   // 7. Analytics & export
   const analytics = await request(baseUrl, '/api/analytics', { token: ownerToken });
@@ -121,15 +136,38 @@ async function runSmoke(baseUrl) {
 
   const exported = await request(baseUrl, '/api/analytics/export', { token: ownerToken });
   assert.strictEqual(exported.status, 200);
-  console.log('[Smoke] 7/8 Analytics & export passed');
+  console.log('[Smoke] 7/9 Analytics & export passed');
 
   // 8. Order history
   const history = await request(baseUrl, '/api/orders/history', { token: ownerToken });
   assert.strictEqual(history.status, 200);
   assert(history.data.orders.length >= 1);
-  console.log('[Smoke] 8/8 Order history passed');
+  console.log('[Smoke] 8/9 Order history passed');
 
-  console.log('[Smoke] ALL 8 SMOKE CHECKS PASSED');
+  // 9. Staff HR Management (no password/login)
+  const addStaff = await request(baseUrl, '/api/staff', {
+    method: 'POST',
+    token: ownerToken,
+    body: { staffId: 'STF-901', name: 'Smoke Staff', designation: 'Chef', salary: 15000 },
+  });
+  assert.strictEqual(addStaff.status, 201, 'Create staff failed');
+  const staffId = addStaff.data.staff._id;
+  const salPay = await request(baseUrl, `/api/staff/${staffId}/salary`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { amount: 15000, note: 'Dec 2026' },
+  });
+  assert.strictEqual(salPay.status, 200);
+  assert.strictEqual(salPay.data.staff.salaryStatus, 'paid');
+  assert.strictEqual(salPay.data.staff.salaryHistory.length, 1);
+  const delStaff = await request(baseUrl, `/api/staff/${staffId}`, {
+    method: 'DELETE',
+    token: ownerToken,
+  });
+  assert.strictEqual(delStaff.status, 200);
+  console.log('[Smoke] 9/9 Staff HR management passed');
+
+  console.log('[Smoke] ALL 9 SMOKE CHECKS PASSED');
 }
 
 async function main() {

@@ -452,7 +452,14 @@ function setupOrdersListener() {
                 fetchOwnerOrders();
                 setupTablesListener();
             });
-            orderSocket.on('table:statusUpdate', () => {
+            orderSocket.on('table:statusUpdate', (payload) => {
+                if (payload && payload.tableNumber !== undefined) {
+                    const key = String(payload.tableNumber);
+                    if (tablesData[key]) {
+                        tablesData[key].status = payload.status === 'available' ? 'free' : payload.status;
+                        renderTables();
+                    }
+                }
                 setupTablesListener();
                 fetchOwnerOrders();
             });
@@ -507,6 +514,12 @@ function updateOrderStatus(orderId, newStatus, buttonEl) {
     }).then((data) => {
         const index = orders.findIndex((order) => String(order.id) === String(orderId));
         if (index >= 0) orders[index] = normalizeOrderRecord(data.order, data.order._id);
+        if (data.table && data.table.tableNumber !== undefined) {
+            const key = String(data.table.tableNumber);
+            if (tablesData[key]) {
+                tablesData[key].status = data.table.status === 'available' ? 'free' : data.table.status;
+            }
+        }
         if (newStatus === 'cancelled') setupTablesListener();
         renderOrders();
         renderTables();
@@ -544,6 +557,12 @@ function markAsPaid(orderId, buttonEl) {
     }).then((data) => {
         const index = orders.findIndex((order) => String(order.id) === String(orderId));
         if (index >= 0) orders[index] = normalizeOrderRecord(data.order, data.order._id);
+        if (data.table && data.table.tableNumber !== undefined) {
+            const key = String(data.table.tableNumber);
+            if (tablesData[key]) {
+                tablesData[key].status = data.table.status === 'available' ? 'free' : data.table.status;
+            }
+        }
         setupTablesListener();
         renderOrders();
         renderTables();
@@ -930,7 +949,7 @@ function normalizeMenuItems(items) {
             image:     item.image     || DEFAULT_IMAGE,
             available: typeof item.available === 'boolean' ? item.available : true
         }))
-        .filter(item => item.name && item.price > 0);
+        .filter(item => item.name && item.price >= 0);
 }
 
 function saveMenu() {
@@ -983,20 +1002,24 @@ async function persistMenuDelete(item) {
     });
 }
 
-function addMenuItem(event) {
+async function addMenuItem(event) {
     if (event && typeof event.preventDefault === 'function') event.preventDefault();
+
+    if (pendingImagePromise) {
+        await pendingImagePromise.catch(() => {});
+    }
 
     const name     = document.getElementById('itemName').value.trim();
     const price    = parseFloat(document.getElementById('itemPrice').value);
     const category = document.getElementById('itemCategory').value;
     const type     = document.querySelector('input[name="itemType"]:checked')?.value || 'veg';
     const imagePreview = document.getElementById('imagePreview');
-    const uploadedImage = imagePreview?.classList.contains('show') ? imagePreview.src : null;
+    const uploadedImage = imagePreview?.classList.contains('show') ? imagePreview.src : '';
     const submitBtn = document.querySelector('#addMenuForm button[type="submit"]');
 
-    if (!name)            { alert('Please enter item name'); return; }
-    if (!price || price <= 0) { alert('Please enter a valid price'); return; }
-    if (!category)        { alert('Please select a category'); return; }
+    if (!name)                        { alert('Please enter item name'); return; }
+    if (isNaN(price) || price < 0)    { alert('Please enter a valid price'); return; }
+    if (!category)                    { alert('Please select a category'); return; }
 
     const draftItem = {
         id:        'tmp-' + Date.now(),
@@ -1004,7 +1027,7 @@ function addMenuItem(event) {
         price:     price,
         category:  category,
         type:      type,
-        image:     uploadedImage || DEFAULT_IMAGE,
+        image:     uploadedImage || '',
         available: true
     };
 
@@ -1013,8 +1036,9 @@ function addMenuItem(event) {
     const persistPromise = hasApiAuth()
         ? persistMenuCreate(draftItem).then((created) => {
             if (created) {
-                menuItems.push({ ...draftItem, ...created, id: created._id });
+                menuItems.push({ ...draftItem, ...created, id: created._id, image: created.image || DEFAULT_IMAGE });
             }
+            setupMenuListener();
         })
         : saveMenu();
 
@@ -1070,8 +1094,8 @@ function saveEdit() {
     const category = document.getElementById('editItemCategory').value;
     const type     = document.querySelector('input[name="editItemType"]:checked')?.value || 'veg';
 
-    if (!name)            { alert('Please enter item name'); return; }
-    if (!price || price <= 0) { alert('Please enter a valid price'); return; }
+    if (!name)                        { alert('Please enter item name'); return; }
+    if (isNaN(price) || price < 0)    { alert('Please enter a valid price'); return; }
 
     const item = menuItems.find(i => String(i.id) === String(editingItemId));
     if (item) { item.name = name; item.price = price; item.category = category; item.type = type; }
@@ -1117,11 +1141,10 @@ function changeImage(itemId) {
 function handleImageChange(event) {
     const file = event.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = e => {
+    compressImageFile(file).then((dataUrl) => {
         const item = menuItems.find(i => String(i.id) === String(changingImageItemId));
         if (item) {
-            item.image = e.target.result;
+            item.image = dataUrl;
             const persistPromise = hasApiAuth()
                 ? persistMenuUpdate(item)
                 : saveMenu();
@@ -1129,13 +1152,15 @@ function handleImageChange(event) {
                 renderMenu();
             }).catch(err => {
                 console.error('Failed to update menu image:', err);
-                alert('Failed to save menu. Please try again.');
+                alert(err?.message || 'Failed to save menu image. Please try again.');
             });
         }
         event.target.value = '';
         changingImageItemId = null;
-    };
-    reader.readAsDataURL(file);
+    }).catch(() => {
+        event.target.value = '';
+        changingImageItemId = null;
+    });
 }
 
 function renderMenu() {
@@ -1767,16 +1792,47 @@ function updateDialCodeBadge() {
     if (sel && badge) badge.textContent = sel.value || '+91';
 }
 
-/* ─── IMAGE UPLOAD PREVIEW (ADD FORM) ───────────────── */
+/* ─── IMAGE UPLOAD COMPRESSION & PREVIEW (ADD FORM) ─── */
+let pendingImagePromise = null;
+
+function compressImageFile(file, maxDim = 640, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Failed to read image file.'));
+        reader.onload = (e) => {
+            const rawDataUrl = e.target?.result || '';
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+                    const w = Math.max(1, Math.round(img.width * scale));
+                    const h = Math.max(1, Math.round(img.height * scale));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    resolve(canvas.toDataURL('image/jpeg', quality));
+                } catch (_) {
+                    resolve(rawDataUrl);
+                }
+            };
+            img.onerror = () => resolve(rawDataUrl);
+            img.src = rawDataUrl;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
 function previewImage(event) {
     const file = event.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = e => {
+    pendingImagePromise = compressImageFile(file).then((compressedUrl) => {
         const preview = document.getElementById('imagePreview');
-        if (preview) { preview.src = e.target.result; preview.classList.add('show'); }
-    };
-    reader.readAsDataURL(file);
+        if (preview) { preview.src = compressedUrl; preview.classList.add('show'); }
+    }).catch((err) => {
+        console.error('[Image] Preview failed:', err);
+    });
 }
 
 /* ─── MODAL CLOSE ON BACKDROP ───────────────────────── */
@@ -1875,7 +1931,9 @@ window.deleteMenuItem = deleteMenuItem;
 window.changeImage = changeImage;
 window.handleImageChange = handleImageChange;
 window.confirmOrderItem = confirmOrderItem;
+window.rejectOrderItem = rejectOrderItem;
 window.deliverOrderItem = deliverOrderItem;
+window.setOrderFilter = setOrderFilter;
 window.markAsPaid = markAsPaid;
 window.viewBill = viewBill;
 window.printBill = printBill;

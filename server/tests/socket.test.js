@@ -25,6 +25,7 @@ function connectSocketClient(token) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket`);
     const events = [];
+    const waiters = [];
     let settled = false;
 
     ws.on('message', (raw) => {
@@ -56,24 +57,16 @@ function connectSocketClient(token) {
               ws.send(`42${JSON.stringify([event, payload])}`);
             },
             waitForEvent(eventName, timeoutMs = 4000) {
-              const existing = events.find((e) => e.event === eventName);
-              if (existing) return Promise.resolve(existing.data);
+              const idx = events.findIndex((e) => e.event === eventName);
+              if (idx >= 0) return Promise.resolve(events.splice(idx, 1)[0].data);
               return new Promise((res, rej) => {
-                const timer = setTimeout(() => rej(new Error(`Timed out waiting for ${eventName}`)), timeoutMs);
-                const onMsg = (r) => {
-                  const s = r.toString();
-                  if (s.startsWith('42')) {
-                    try {
-                      const [ev, data] = JSON.parse(s.slice(2));
-                      if (ev === eventName) {
-                        clearTimeout(timer);
-                        ws.off('message', onMsg);
-                        res(data);
-                      }
-                    } catch (_) {}
-                  }
-                };
-                ws.on('message', onMsg);
+                const waiter = { eventName, res, timer: null };
+                waiter.timer = setTimeout(() => {
+                  const wIdx = waiters.indexOf(waiter);
+                  if (wIdx >= 0) waiters.splice(wIdx, 1);
+                  rej(new Error(`Timed out waiting for ${eventName}`));
+                }, timeoutMs);
+                waiters.push(waiter);
               });
             },
           });
@@ -83,7 +76,14 @@ function connectSocketClient(token) {
       if (msg.startsWith('42')) {
         try {
           const [ev, data] = JSON.parse(msg.slice(2));
-          events.push({ event: ev, data });
+          const wIdx = waiters.findIndex((w) => w.eventName === ev);
+          if (wIdx >= 0) {
+            const waiter = waiters.splice(wIdx, 1)[0];
+            clearTimeout(waiter.timer);
+            waiter.res(data);
+          } else {
+            events.push({ event: ev, data });
+          }
         } catch (_) {}
       }
     });
@@ -138,12 +138,16 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
-    await new Promise((resolve) => srv.close(resolve));
+    if (global.__smartRestaurantIO) {
+      await new Promise((resolve) => global.__smartRestaurantIO.close(resolve));
+    }
+    if (srv && srv.closeAllConnections) srv.closeAllConnections();
+    if (srv) await new Promise((resolve) => srv.close(resolve));
     await mongoose.connection.dropDatabase();
     await mongoose.connection.close();
   } catch (_) {}
   await mongod.stop();
-}, 15_000);
+}, 30_000);
 
 describe('Socket.IO Authentication, Rooms & Real-Time Events', () => {
   test('invalid JWT disconnects socket immediately', async () => {
@@ -155,74 +159,79 @@ describe('Socket.IO Authentication, Rooms & Real-Time Events', () => {
     const otherOwnerClient = await connectSocketClient(ownerBToken);
     const customerClient = await connectSocketClient(null);
 
-    ownerClient.emit('join:restaurant', { restaurantId: restaurantAId });
-    ownerClient.emit('join:owner', { restaurantId: restaurantAId });
-    // Attempt unauthorized cross-restaurant join by Owner B
-    otherOwnerClient.emit('join:restaurant', { restaurantId: restaurantAId });
-    otherOwnerClient.emit('join:owner', { restaurantId: restaurantAId });
+    try {
+      ownerClient.emit('join:restaurant', { restaurantId: restaurantAId });
+      ownerClient.emit('join:owner', { restaurantId: restaurantAId });
+      // Attempt unauthorized cross-restaurant join by Owner B
+      otherOwnerClient.emit('join:restaurant', { restaurantId: restaurantAId });
+      otherOwnerClient.emit('join:owner', { restaurantId: restaurantAId });
 
-    // Small delay to ensure room joins are processed
-    await new Promise((r) => setTimeout(r, 100));
+      // Small delay to ensure room joins are processed
+      await new Promise((r) => setTimeout(r, 100));
 
-    // Customer places an order -> owner receives order:new
-    const orderRes = await request(app)
-      .post(`/api/restaurants/${restaurantAId}/orders`)
-      .send({
-        tableNumber: 1,
-        items: [{ menuItemId: menuAId, quantity: 1 }],
-      });
-    expect(orderRes.statusCode).toBe(201);
-    orderId = orderRes.body.order._id;
+      // Customer places an order -> owner receives order:new and table:statusUpdate (occupied)
+      const orderRes = await request(app)
+        .post(`/api/restaurants/${restaurantAId}/orders`)
+        .send({
+          tableNumber: 1,
+          items: [{ menuItemId: menuAId, quantity: 1 }],
+        });
+      expect(orderRes.statusCode).toBe(201);
+      orderId = orderRes.body.order._id;
 
-    const ownerNew = await ownerClient.waitForEvent('order:new');
-    expect(ownerNew._id).toBe(orderId);
+      const ownerNew = await ownerClient.waitForEvent('order:new');
+      expect(ownerNew._id).toBe(orderId);
+      const tableOccupiedEvt = await ownerClient.waitForEvent('table:statusUpdate');
+      expect(tableOccupiedEvt.tableNumber).toBe(1);
+      expect(tableOccupiedEvt.status).toBe('occupied');
 
-    // Customer subscribes to their order room
-    customerClient.emit('join:order', { orderId, restaurantId: restaurantAId });
-    await new Promise((r) => setTimeout(r, 100));
+      // Customer subscribes to their order room
+      customerClient.emit('join:order', { orderId, restaurantId: restaurantAId });
+      await new Promise((r) => setTimeout(r, 100));
 
-    // Owner confirms order -> customer receives order:statusUpdate
-    const statusUpdatePromise = customerClient.waitForEvent('order:statusUpdate');
-    await request(app)
-      .patch(`/api/orders/${orderId}/status`)
-      .set('Authorization', `Bearer ${ownerAToken}`)
-      .send({ status: 'confirmed' });
+      // Owner confirms order -> customer receives order:statusUpdate
+      const statusUpdatePromise = customerClient.waitForEvent('order:statusUpdate');
+      await request(app)
+        .patch(`/api/orders/${orderId}/status`)
+        .set('Authorization', `Bearer ${ownerAToken}`)
+        .send({ status: 'confirmed' });
 
-    const statusEvt = await statusUpdatePromise;
-    expect(statusEvt.orderId).toBe(orderId);
-    expect(statusEvt.status).toBe('confirmed');
+      const statusEvt = await statusUpdatePromise;
+      expect(statusEvt.orderId).toBe(orderId);
+      expect(statusEvt.status).toBe('confirmed');
 
-    // Owner delivers order -> customer receives order:statusUpdate
-    const deliverPromise = customerClient.waitForEvent('order:statusUpdate');
-    await request(app)
-      .patch(`/api/orders/${orderId}/status`)
-      .set('Authorization', `Bearer ${ownerAToken}`)
-      .send({ status: 'delivered' });
-    const deliverEvt = await deliverPromise;
-    expect(deliverEvt.status).toBe('delivered');
+      // Owner delivers order -> customer receives order:statusUpdate
+      const deliverPromise = customerClient.waitForEvent('order:statusUpdate');
+      await request(app)
+        .patch(`/api/orders/${orderId}/status`)
+        .set('Authorization', `Bearer ${ownerAToken}`)
+        .send({ status: 'delivered' });
+      const deliverEvt = await deliverPromise;
+      expect(deliverEvt.status).toBe('delivered');
 
-    // Owner marks payment Paid -> customer receives order:paymentUpdate and owner receives table:statusUpdate
-    const payUpdatePromise = customerClient.waitForEvent('order:paymentUpdate');
-    const tableUpdatePromise = ownerClient.waitForEvent('table:statusUpdate');
-    await request(app)
-      .patch(`/api/orders/${orderId}/payment`)
-      .set('Authorization', `Bearer ${ownerAToken}`)
-      .send({ paymentStatus: 'paid' });
+      // Owner marks payment Paid -> customer receives order:paymentUpdate and owner receives table:statusUpdate (available)
+      const payUpdatePromise = customerClient.waitForEvent('order:paymentUpdate');
+      const tableUpdatePromise = ownerClient.waitForEvent('table:statusUpdate');
+      await request(app)
+        .patch(`/api/orders/${orderId}/payment`)
+        .set('Authorization', `Bearer ${ownerAToken}`)
+        .send({ paymentStatus: 'paid' });
 
-    const tableEvt = await tableUpdatePromise;
-    expect(tableEvt.tableNumber).toBe(1);
-    expect(tableEvt.status).toBe('available');
+      const tableEvt = await tableUpdatePromise;
+      expect(tableEvt.tableNumber).toBe(1);
+      expect(tableEvt.status).toBe('available');
 
-    const payEvt = await payUpdatePromise;
-    expect(payEvt.orderId).toBe(orderId);
-    expect(payEvt.paymentStatus).toBe('paid');
+      const payEvt = await payUpdatePromise;
+      expect(payEvt.orderId).toBe(orderId);
+      expect(payEvt.paymentStatus).toBe('paid');
 
-    // Owner B should NOT have received any Restaurant A events
-    expect(otherOwnerClient.events.length).toBe(0);
-
-    ownerClient.ws.close();
-    otherOwnerClient.ws.close();
-    customerClient.ws.close();
+      // Owner B should NOT have received any Restaurant A events
+      expect(otherOwnerClient.events.length).toBe(0);
+    } finally {
+      ownerClient.ws.close();
+      otherOwnerClient.ws.close();
+      customerClient.ws.close();
+    }
   });
 
   test('reconnection restores room subscription and receives subsequent updates', async () => {

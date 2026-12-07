@@ -120,8 +120,7 @@ async function createOrder(req, res, next) {
 
     const io = getSocket();
     if (io) {
-      io.to(`restaurant:${restaurantId}`).emit('order:new', order);
-      io.to(`restaurant:${restaurantId}:owner`).emit('order:new', order);
+      io.to(`restaurant:${restaurantId}`).to(`restaurant:${restaurantId}:owner`).emit('order:new', order);
       if (updatedTable) {
         io.to(`restaurant:${restaurantId}`).emit('table:statusUpdate', {
           tableId: updatedTable._id,
@@ -230,8 +229,9 @@ async function updateOwnerOrderStatus(req, res, next) {
     await order.save();
 
     const io = getSocket();
+    let updatedTable = null;
     if (status === 'cancelled' && order.tableNumber) {
-      await syncTableStatus(restaurantId, order.tableNumber, io);
+      updatedTable = await syncTableStatus(restaurantId, order.tableNumber, io);
     }
 
     if (io) {
@@ -245,7 +245,7 @@ async function updateOwnerOrderStatus(req, res, next) {
       io.to(`restaurant:${restaurantId}`).emit('order:statusUpdate', payload);
       io.to(`order:${order._id}`).emit('order:statusUpdate', payload);
     }
-    return res.json({ order });
+    return res.json({ order, table: updatedTable });
   } catch (err) {
     next(err);
   }
@@ -284,8 +284,9 @@ async function updateOwnerOrderPayment(req, res, next) {
     await order.save();
 
     const io = getSocket();
+    let updatedTable = null;
     if (paymentStatus === 'paid' && order.tableNumber) {
-      await syncTableStatus(restaurantId, order.tableNumber, io);
+      updatedTable = await syncTableStatus(restaurantId, order.tableNumber, io);
     }
 
     if (io) {
@@ -300,7 +301,7 @@ async function updateOwnerOrderPayment(req, res, next) {
       io.to(`restaurant:${restaurantId}`).emit('order:paymentUpdate', payload);
       io.to(`order:${order._id}`).emit('order:paymentUpdate', payload);
     }
-    return res.json({ order });
+    return res.json({ order, table: updatedTable });
   } catch (err) {
     next(err);
   }

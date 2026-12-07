@@ -134,7 +134,7 @@ function normalizeMenuItems(items) {
             image: item.image || DEFAULT_IMAGE,
             available: typeof item.available === "boolean" ? item.available : true
         }))
-        .filter((item) => item.name && item.price > 0);
+        .filter((item) => item.name && item.price >= 0);
 }
 
 function setupMenuListener() {
@@ -524,17 +524,23 @@ function startOrderTracking() {
     stopOrderTracking();
 
     let lastStatus = "pending";
+    let paidNotified = false;
     const notifiedItemStates = new Set();
 
     function handleOrderStatusChange(status) {
         if (!status || status === lastStatus) return;
         lastStatus = status;
-        if (status === 'confirmed') showToast("Your order has been confirmed. Preparing your food now.", "notification");
-        if (status === 'preparing') showToast("Your order is being prepared.", "notification");
-        if (status === 'ready') showToast("Your order is ready!", "notification");
-        if (status === 'served') showToast("Your order has been served. Enjoy your meal!", "notification");
+        if (status === 'confirmed') showToast("Your order has been confirmed.", "notification");
         if (status === 'delivered') showToast("Your order has been delivered. Enjoy your meal.", "notification");
+        if (status === 'cancelled') showToast("Your order was cancelled.", "notification");
         if (status === 'paid') showToast("Your bill has been marked as paid.", "notification");
+    }
+
+    function handlePaymentStatusChange(paymentStatus) {
+        if (paymentStatus === 'paid' && !paidNotified) {
+            paidNotified = true;
+            showToast("Your payment has been marked as paid. Thank you!", "notification");
+        }
     }
 
     function handleItemStatusChange(payload) {
@@ -557,6 +563,7 @@ function startOrderTracking() {
                 const order = data.order;
                 if (!order) return;
                 handleOrderStatusChange(order.status || 'pending');
+                handlePaymentStatusChange(order.paymentStatus);
                 (order.items || []).forEach((item) => {
                     if (item && item._id && item.status && item.status !== 'pending') {
                         handleItemStatusChange({
@@ -588,7 +595,7 @@ function startOrderTracking() {
             });
             customerOrderSocket.on('order:paymentUpdate', (payload) => {
                 if (payload && String(payload.orderId) === String(currentOrderId) && payload.paymentStatus === 'paid') {
-                    showToast("Your payment has been marked as paid. Thank you!", "notification");
+                    handlePaymentStatusChange('paid');
                 }
             });
             customerOrderSocket.on('order:itemStatusUpdate', handleItemStatusChange);
@@ -699,6 +706,15 @@ function confirmOrder() {
 
 document.addEventListener("DOMContentLoaded", () => {
     restaurantId = getCurrentRestaurantId();
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const scannedTable = urlParams.get("table");
+    if (scannedTable) {
+        const tableInput = document.getElementById("tableNumber");
+        if (tableInput && !tableInput.value) {
+            tableInput.value = scannedTable.replace(/\D/g, "");
+        }
+    }
 
     const reviewLink = document.getElementById("reviewLink");
     if (reviewLink) {

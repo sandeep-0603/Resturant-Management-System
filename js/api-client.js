@@ -38,7 +38,7 @@
         getToken,
         createSocket,
         async request(path, options) {
-            const settings = { ...(options || {}) };
+            const settings = { cache: 'no-store', ...(options || {}) };
             settings.headers = { ...(settings.headers || {}) };
             if (settings.body && typeof settings.body !== 'string') {
                 settings.headers['Content-Type'] = settings.headers['Content-Type'] || 'application/json';

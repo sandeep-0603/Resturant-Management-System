@@ -55,7 +55,7 @@ afterAll(async () => {
 // MENU CRUD
 // ═══════════════════════════════════════════════════════════════════════════════
 describe('Menu CRUD — POST /api/menu', () => {
-  test('201 — owner creates a menu item', async () => {
+  test('201 — owner creates a menu item and fetches it from owner & public menu', async () => {
     const res = await request(app)
       .post('/api/menu')
       .set('Authorization', `Bearer ${ownerAToken}`)
@@ -64,6 +64,17 @@ describe('Menu CRUD — POST /api/menu', () => {
     expect(res.statusCode).toBe(201);
     expect(res.body.item).toMatchObject({ name: 'Butter Chicken', price: 280 });
     menuItemId = res.body.item._id;
+
+    const ownerMenuRes = await request(app)
+      .get('/api/menu/owner')
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(ownerMenuRes.statusCode).toBe(200);
+    expect(ownerMenuRes.body.items.some((i) => i._id === menuItemId && i.name === 'Butter Chicken')).toBe(true);
+
+    const publicMenuRes = await request(app)
+      .get(`/api/restaurants/${restaurantAId}/menu`);
+    expect(publicMenuRes.statusCode).toBe(200);
+    expect(publicMenuRes.body.items.some((i) => i._id === menuItemId && i.name === 'Butter Chicken')).toBe(true);
   });
 
   test('401 — unauthenticated write blocked', async () => {
